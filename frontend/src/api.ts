@@ -1,7 +1,10 @@
 // Ligação ao servidor (que guarda tudo na base de dados).
 // O endereço vem da variável VITE_API_URL, definida na Vercel no projecto do frontend.
 const configured = ((import.meta as any).env?.VITE_API_URL as string | undefined) || "";
-export const API_BASE = (configured || "http://localhost:4000").replace(/\/+$/, "");
+const isLocal = typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname);
+export const API_BASE = (
+  configured || (isLocal ? "http://localhost:4000" : "https://ajacinto-gest.vercel.app")
+).replace(/\/+$/, "");
 
 export class ApiError extends Error {}
 
