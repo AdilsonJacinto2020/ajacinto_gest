@@ -137,19 +137,35 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
   }
 
   // Bloco 5: Tabela de Itens / Recargas / Pacotes
-  const tableRows = data.items.map((it, idx) => [
-    idx + 1,
-    it.operator,
-    it.productName,
-    it.recipient,
-    it.quantity,
-    `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
-    `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
-  ]);
+  // Faturas de produtos avulsos: sem colunas de operadora e destinatário
+  const onlyProducts = data.items.length > 0 && data.items.every((it) => it.operator === "PRODUTOS");
+  const tableRows = data.items.map((it, idx) =>
+    onlyProducts
+      ? [
+          idx + 1,
+          it.productName,
+          it.quantity,
+          `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
+          `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
+        ]
+      : [
+          idx + 1,
+          it.operator,
+          it.productName,
+          it.recipient,
+          it.quantity,
+          `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
+          `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
+        ]
+  );
 
   autoTable(doc, {
     startY: clientBoxY + 20,
-    head: [["#", "Operadora", "Produto / Serviço", "Nº Destinatário / Cartão", "Qtd", "Preço Unit.", "Total"]],
+    head: [
+      onlyProducts
+        ? ["#", "Produto", "Qtd", "Preço Unit.", "Total"]
+        : ["#", "Operadora", "Produto / Serviço", "Nº Destinatário / Cartão", "Qtd", "Preço Unit.", "Total"],
+    ],
     body: tableRows,
     theme: "striped",
     headStyles: {
@@ -162,15 +178,23 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
       fontSize: 8,
       textColor: [30, 41, 59],
     },
-    columnStyles: {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 24 },
-      2: { cellWidth: 50 },
-      3: { cellWidth: 40 },
-      4: { cellWidth: 10, halign: "center" },
-      5: { cellWidth: 24, halign: "right" },
-      6: { cellWidth: 26, halign: "right" },
-    },
+    columnStyles: onlyProducts
+      ? {
+          0: { cellWidth: 8 },
+          1: { cellWidth: 98 },
+          2: { cellWidth: 14, halign: "center" },
+          3: { cellWidth: 30, halign: "right" },
+          4: { cellWidth: 32, halign: "right" },
+        }
+      : {
+          0: { cellWidth: 8 },
+          1: { cellWidth: 24 },
+          2: { cellWidth: 50 },
+          3: { cellWidth: 40 },
+          4: { cellWidth: 10, halign: "center" },
+          5: { cellWidth: 24, halign: "right" },
+          6: { cellWidth: 26, halign: "right" },
+        },
     margin: { left: 14, right: 14 },
   });
 
