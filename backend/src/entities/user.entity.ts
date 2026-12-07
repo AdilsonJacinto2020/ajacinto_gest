@@ -36,6 +36,22 @@ export class User {
   @Column({ default: true })
   isActive: boolean;
 
+  /** "sal:hash" (scrypt). Nunca a senha em claro. */
+  @Column({ type: 'text', nullable: true, select: false })
+  passwordHash: string | null;
+
+  /** Pode vender saldo (recargas e planos Unitel, Africell, ZAP, DStv) */
+  @Column({ default: true })
+  canSellBalance: boolean;
+
+  /** Pode vender produtos (cantina) */
+  @Column({ default: false })
+  canSellProducts: boolean;
+
+  /** Ponto de venda onde trabalha (os operadores só vendem aí) */
+  @Column({ type: 'uuid', nullable: true })
+  salePointId: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

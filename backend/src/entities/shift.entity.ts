@@ -26,6 +26,14 @@ export class Shift {
   @Column()
   operatorName: string;
 
+  /** Quem abriu o turno (conta com login). Turnos antigos não têm. */
+  @Column({ type: 'uuid', nullable: true })
+  userId: string | null;
+
+  /** Dinheiro que este operador deve ter agora na mão (abertura + vendas em dinheiro − saídas). */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  cashBalance: number | null;
+
   @Column({ type: 'timestamp' })
   openedAt: Date;
 

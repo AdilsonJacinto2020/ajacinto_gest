@@ -74,6 +74,10 @@ export class Invoice {
   @Column()
   operatorName: string;
 
+  /** Conta (login) que emitiu a fatura */
+  @Column({ type: 'uuid', nullable: true })
+  createdById: string | null;
+
   @OneToMany(() => InvoiceItem, (item) => item.invoice, {
     cascade: true,
     eager: true,
