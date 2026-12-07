@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Param } from '@nestjs/common';
 import { InvoicesService } from '../services/invoices.service';
 import { PaymentMethod } from '../entities/invoice.entity';
 
@@ -18,6 +18,7 @@ export class InvoicesController {
       clientName?: string;
       clientNif?: string;
       clientPhone?: string;
+      notes?: string;
       paymentMethod: PaymentMethod;
       salePointId: string;
       operatorName: string;
@@ -31,5 +32,10 @@ export class InvoicesController {
     },
   ) {
     return this.invoicesService.create(body);
+  }
+
+  @Post(':id/void')
+  async voidInvoice(@Param('id') id: string, @Body() body: { reason: string; operatorName?: string }) {
+    return this.invoicesService.voidInvoice(id, body?.reason, body?.operatorName);
   }
 }
