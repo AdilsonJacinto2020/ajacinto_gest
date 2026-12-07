@@ -1,10 +1,12 @@
 import React from "react";
 import { Operator } from "../constants/catalog";
-import { Phone, Tv, Wifi } from "lucide-react";
+import { Phone, Tv, Wifi, ShoppingBag } from "lucide-react";
+
+export type TabId = Operator | "PRODUTOS";
 
 interface OperatorTabsProps {
-  activeOperator: Operator;
-  onChange: (op: Operator) => void;
+  activeOperator: TabId;
+  onChange: (op: TabId) => void;
 }
 
 export const OperatorTabs: React.FC<OperatorTabsProps> = ({ activeOperator, onChange }) => {
@@ -41,10 +43,18 @@ export const OperatorTabs: React.FC<OperatorTabsProps> = ({ activeOperator, onCh
       inactiveColor: "bg-blue-50 text-dstv border-blue-200 hover:bg-blue-100",
       activeBorder: "ring-2 ring-dstv ring-offset-2",
     },
+    {
+      id: "PRODUTOS" as TabId,
+      label: "Produtos",
+      icon: ShoppingBag,
+      color: "bg-slate-800 text-white hover:bg-slate-900",
+      inactiveColor: "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100",
+      activeBorder: "ring-2 ring-slate-800 ring-offset-2",
+    },
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeOperator === tab.id;

@@ -57,6 +57,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         ) : (
           <div className="space-y-3 max-h-[260px] overflow-y-auto pr-1 mb-4">
             {cart.map((item) => {
+              const isProduct = item.operator === "PRODUTOS";
               const isTv = item.operator === "ZAP" || item.operator === "DSTV";
               return (
                 <div
@@ -66,7 +67,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <div className="flex justify-between items-start">
                     <div>
                       <span className="text-[10px] font-bold text-brand-700 bg-brand-50 px-1.5 py-0.5 rounded">
-                        {item.operator}
+                        {isProduct ? "PRODUTO" : item.operator}
                       </span>
                       <h5 className="font-semibold text-xs text-slate-800 mt-0.5">{item.name}</h5>
                     </div>
@@ -78,6 +79,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </button>
                   </div>
 
+                  {!isProduct && (
                   <div className="flex items-center gap-1.5 bg-white px-2 py-1.5 rounded-xl border border-slate-200 focus-within:ring-2 focus-within:ring-brand-500">
                     {isTv ? (
                       <CreditCard size={14} className="text-slate-400 shrink-0" />
@@ -92,6 +94,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       className="w-full text-xs outline-none bg-transparent font-mono placeholder:font-sans placeholder:text-slate-400"
                     />
                   </div>
+                  )}
 
                   <div className="flex justify-between items-center pt-1">
                     <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-lg border border-slate-200">

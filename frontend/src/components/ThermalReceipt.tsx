@@ -105,8 +105,8 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
               .map(
                 (item) => `
               <div class="item-row" style="font-size: 10px;">
-                <div class="font-bold">[${item.operator}] ${item.productName}</div>
-                <div style="color: #444;">Dest: ${item.recipient}</div>
+                <div class="font-bold">${item.operator === "PRODUTOS" ? "" : `[${item.operator}] `}${item.productName}</div>
+                ${item.operator === "PRODUTOS" ? "" : `<div style="color: #444;">Dest: ${item.recipient}</div>`}
                 <div class="space-between">
                   <span>${item.quantity} x ${item.unitPrice.toLocaleString("pt-AO")} Kz</span>
                   <span class="font-bold">${item.totalPrice.toLocaleString("pt-AO")} Kz</span>
@@ -293,9 +293,11 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
               {data.items.map((item, idx) => (
                 <div key={idx} className="py-1 text-[10px]">
                   <div className="font-semibold text-slate-900">
-                    [{item.operator}] {item.productName}
+                    {item.operator === "PRODUTOS" ? "" : `[${item.operator}] `}{item.productName}
                   </div>
-                  <div className="text-slate-500">Destinatário: {item.recipient}</div>
+                  {item.operator !== "PRODUTOS" && (
+                    <div className="text-slate-500">Destinatário: {item.recipient}</div>
+                  )}
                   <div className="flex justify-between text-slate-700">
                     <span>
                       {item.quantity} x {item.unitPrice.toLocaleString("pt-AO")} Kz
