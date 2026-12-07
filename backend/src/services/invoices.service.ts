@@ -14,6 +14,9 @@ const OPERATOR_WALLET: Record<string, WalletType> = {
   DSTV: WalletType.TELPLAY_ZAP,
 };
 
+/** Produtos avulsos (Apollo Butter, biscoitos, etc.): sem operadora, sem destinatário, sem carteira. */
+const PRODUCT_OP = 'PRODUTOS';
+
 const r2 = (n: number) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 /** Ano em hora de Luanda (UTC+1, sem hora de verão). */
@@ -29,7 +32,7 @@ export interface CreateInvoiceInput {
   items: Array<{
     operator: string;
     name: string;
-    recipient: string;
+    recipient?: string;
     quantity: number;
     price: number;
   }>;
@@ -75,9 +78,10 @@ export class InvoicesService {
       const operator = String(it.operator || '').toUpperCase();
       const quantity = Number(it.quantity);
       const price = r2(Number(it.price));
-      if (!OPERATOR_WALLET[operator]) throw new BadRequestException(`Operadora inválida: "${it.operator}".`);
+      const isProduct = operator === PRODUCT_OP;
+      if (!isProduct && !OPERATOR_WALLET[operator]) throw new BadRequestException(`Operadora inválida: "${it.operator}".`);
       if (!String(it.name || '').trim()) throw new BadRequestException('Cada item precisa de uma descrição.');
-      if (!String(it.recipient || '').trim()) {
+      if (!isProduct && !String(it.recipient || '').trim()) {
         throw new BadRequestException(`Falta o número do telemóvel/cartão em "${it.name}".`);
       }
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
@@ -86,8 +90,13 @@ export class InvoicesService {
       if (!Number.isFinite(price) || price <= 0) {
         throw new BadRequestException(`Preço inválido em "${it.name}".`);
       }
-      return { operator, name: String(it.name).trim(), recipient: String(it.recipient).trim(), quantity, price, total: r2(price * quantity) };
+      return { operator, name: String(it.name).trim(), recipient: isProduct ? '' : String(it.recipient).trim(), quantity, price, total: r2(price * quantity) };
     });
+    // Uma fatura é só de produtos ou só de recargas/planos, nunca as duas coisas.
+    const nProdutos = lines.filter((l) => l.operator === PRODUCT_OP).length;
+    if (nProdutos > 0 && nProdutos < lines.length) {
+      throw new BadRequestException('Uma fatura de produtos não pode misturar recargas/planos. Emita faturas separadas.');
+    }
     const subtotal = r2(lines.reduce((s, l) => s + l.total, 0));
 
     // ---------- 2) Gravar tudo de uma vez ----------
@@ -99,6 +108,7 @@ export class InvoicesService {
       const porCarteira = new Map<WalletType, number>();
       for (const l of lines) {
         const t = OPERATOR_WALLET[l.operator];
+        if (!t) continue; // produtos avulsos não mexem nas carteiras
         porCarteira.set(t, r2((porCarteira.get(t) ?? 0) + l.total));
       }
       for (const [type, amount] of porCarteira) {
