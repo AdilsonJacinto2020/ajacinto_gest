@@ -1,6 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
+import { User, UserRole } from '../entities/user.entity';
+import { addCash, onlyOpenShiftId } from '../cash.util';
 import { SalePoint } from '../entities/sale-point.entity';
 import { Shift, ShiftStatus } from '../entities/shift.entity';
 import { CashExpense } from '../entities/cash-expense.entity';
@@ -17,10 +19,41 @@ export class PointsService {
     private readonly expenseRepo: Repository<CashExpense>,
     @InjectRepository(BalanceAdjustment)
     private readonly adjustmentRepo: Repository<BalanceAdjustment>,
+    @InjectDataSource()
+    private readonly ds: DataSource,
   ) {}
 
-  async findAll() {
+  /** Administrador vê todos os pontos; operador só o seu. */
+  async findAll(user?: User) {
+    if (user && user.role !== UserRole.ADMIN) {
+      if (!user.salePointId) return [];
+      return this.pointRepo.find({ where: { id: user.salePointId } });
+    }
     return this.pointRepo.find({ order: { name: 'ASC' } });
+  }
+
+  /** O turno aberto do próprio utilizador (se tiver). */
+  async myShift(user: User) {
+    const shift = await this.shiftRepo.findOne({
+      where: { userId: user.id, status: ShiftStatus.OPEN },
+      order: { openedAt: 'DESC' },
+    });
+    if (!shift) return { shift: null };
+    return {
+      shift: {
+        id: shift.id,
+        pointId: shift.salePoint?.id,
+        openedAt: shift.openedAt,
+        openingCash: Number(shift.openingCash),
+        cashBalance: shift.cashBalance === null ? null : Number(shift.cashBalance),
+      },
+    };
+  }
+
+  private assertOwnPoint(user: User, pointId: string) {
+    if (user.role !== UserRole.ADMIN && user.salePointId !== pointId) {
+      throw new ForbiddenException('Só pode trabalhar no seu ponto de venda.');
+    }
   }
 
   // Ajustar Saldo com Histórico de Auditoria
@@ -37,8 +70,12 @@ export class PointsService {
     const targetBalance = Number(newBalance);
     const diff = targetBalance - previousBalance;
 
-    point.currentCashBalance = targetBalance;
-    const savedPoint = await this.pointRepo.save(point);
+    const savedPoint = await this.ds.transaction(async (m) => {
+      const shiftId = await onlyOpenShiftId(m, point.id);
+      await addCash(m, point.id, diff, shiftId);
+      await m.query(`UPDATE "sale_points" SET "currentCashBalance" = $1 WHERE "id" = $2`, [targetBalance, point.id]);
+      return (await m.findOne(SalePoint, { where: { id: point.id } }))!;
+    });
 
     const adjustment = this.adjustmentRepo.create({
       targetType: TargetType.SALE_POINT,
@@ -98,24 +135,22 @@ export class PointsService {
   }
 
   // Registar Saída / Despesa de Dinheiro no Ponto
-  async addExpense(pointId: string, amount: number, reason: string, operatorName: string) {
+  async addExpense(pointId: string, amount: number, reason: string, user: User) {
+    this.assertOwnPoint(user, pointId);
     const point = await this.pointRepo.findOneBy({ id: pointId });
     if (!point) throw new NotFoundException('Ponto não encontrado');
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0) throw new BadRequestException('Valor da saída inválido.');
+    if (!String(reason ?? '').trim()) throw new BadRequestException('Escreva o motivo da saída.');
 
-    if (Number(point.currentCashBalance) < Number(amount)) {
-      throw new BadRequestException('Saldo em caixa insuficiente para esta saída');
-    }
-
-    point.currentCashBalance = Number(point.currentCashBalance) - Number(amount);
-    await this.pointRepo.save(point);
-
-    const expense = this.expenseRepo.create({
-      salePoint: point,
-      amount,
-      reason,
-      operatorName,
+    return this.ds.transaction(async (m) => {
+      const shift = await m.findOne(Shift, { where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN, userId: user.id } });
+      if (user.role !== UserRole.ADMIN && !shift) throw new BadRequestException('Abra o seu turno antes de registar saídas.');
+      const limit = shift && shift.cashBalance !== null ? Number(shift.cashBalance) : Number(point.currentCashBalance);
+      if (limit < value) throw new BadRequestException('Dinheiro em caixa insuficiente para esta saída.');
+      await addCash(m, pointId, -value, shift?.id);
+      return m.save(CashExpense, m.create(CashExpense, { salePoint: point, amount: value, reason: String(reason).trim(), operatorName: user.name }));
     });
-    return this.expenseRepo.save(expense);
   }
 
   // Listar saídas de caixa
@@ -130,67 +165,110 @@ export class PointsService {
     return this.expenseRepo.find({ order: { createdAt: 'DESC' }, take: 50 });
   }
 
-  async openShift(pointId: string, operatorName: string, openingCash: number) {
+  async openShift(pointId: string, operatorName: string, openingCash: number, user: User) {
+    this.assertOwnPoint(user, pointId);
+    const opening = Number(openingCash);
+    if (!Number.isFinite(opening) || opening < 0) throw new BadRequestException('Fundo de caixa inicial inválido.');
     const point = await this.pointRepo.findOneBy({ id: pointId });
     if (!point) throw new NotFoundException('Ponto não encontrado');
 
-    const shift = this.shiftRepo.create({
-      salePoint: point,
-      operatorName,
-      openedAt: new Date(),
-      openingCash,
-      status: ShiftStatus.OPEN,
+    return this.ds.transaction(async (m) => {
+      const mine = await m.findOne(Shift, { where: { userId: user.id, status: ShiftStatus.OPEN } });
+      if (mine) throw new BadRequestException('Já tem um turno aberto. Feche-o antes de abrir outro.');
+      const others = await m.count(Shift, { where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN } });
+      const label = user.role === UserRole.ADMIN && operatorName?.trim() ? operatorName.trim() : user.name;
+
+      const shift = await m.save(
+        Shift,
+        m.create(Shift, {
+          salePoint: point,
+          operatorName: label,
+          userId: user.id,
+          openedAt: new Date(),
+          openingCash: opening,
+          cashBalance: opening,
+          status: ShiftStatus.OPEN,
+        }),
+      );
+
+      if (others === 0) {
+        // Primeiro turno do ponto: o fundo declarado passa a ser o dinheiro do ponto.
+        // Se for diferente do que o sistema tinha, fica registado como ajuste (auditoria).
+        const before = Number(point.currentCashBalance);
+        if (before !== opening) {
+          await m.save(
+            BalanceAdjustment,
+            m.create(BalanceAdjustment, {
+              targetType: TargetType.SALE_POINT,
+              targetId: point.id,
+              targetName: point.name,
+              previousBalance: before,
+              newBalance: opening,
+              difference: opening - before,
+              reason: `Abertura de turno por ${label}: fundo de caixa declarado`,
+              adjustedBy: user.name,
+            }),
+          );
+        }
+        await m.query(`UPDATE "sale_points" SET "currentCashBalance" = $1, "updatedAt" = now() WHERE "id" = $2`, [opening, pointId]);
+      } else {
+        // Já há outro operador com caixa aberto: o fundo deste soma-se ao dinheiro do ponto
+        await addCash(m, pointId, opening, null);
+      }
+      await m.query(`UPDATE "sale_points" SET "isOpen" = true, "currentOperatorName" = $1, "updatedAt" = now() WHERE "id" = $2`, [label, pointId]);
+      const fresh = await m.findOne(SalePoint, { where: { id: pointId } });
+      return { point: fresh, shift };
     });
-    const savedShift = await this.shiftRepo.save(shift);
-
-    point.isOpen = true;
-    point.currentOperatorName = operatorName;
-    point.currentCashBalance = openingCash;
-    await this.pointRepo.save(point);
-
-    return { point, shift: savedShift };
   }
 
-  async closeShift(pointId: string, declaredCash: number) {
+  async closeShift(pointId: string, declaredCash: number, user: User) {
+    this.assertOwnPoint(user, pointId);
+    const declared = Number(declaredCash);
+    if (!Number.isFinite(declared) || declared < 0) throw new BadRequestException('Valor contado inválido.');
     const point = await this.pointRepo.findOneBy({ id: pointId });
     if (!point) throw new NotFoundException('Ponto não encontrado');
 
-    const calculatedCash = Number(point.currentCashBalance);
-    const declared = Number(declaredCash);
-    const difference = declared - calculatedCash;
+    return this.ds.transaction(async (m) => {
+      let openShift = await m.findOne(Shift, {
+        where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN, userId: user.id },
+        order: { openedAt: 'DESC' },
+      });
+      // Turno antigo (aberto antes do login existir): o administrador pode fechá-lo
+      if (!openShift && user.role === UserRole.ADMIN) {
+        openShift = await m.findOne(Shift, {
+          where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN, userId: IsNull() },
+          order: { openedAt: 'DESC' },
+        });
+      }
+      // Caixa do operador; turnos antigos (sem caixa próprio) usam o caixa do ponto
+      const calculatedCash =
+        openShift && openShift.cashBalance !== null ? Number(openShift.cashBalance) : Number(point.currentCashBalance);
+      const difference = declared - calculatedCash;
 
-    const openShift = await this.shiftRepo.findOne({
-      where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN },
-      order: { openedAt: 'DESC' },
+      let savedShift: Shift | null = null;
+      if (openShift) {
+        openShift.status = ShiftStatus.CLOSED;
+        openShift.closedAt = new Date();
+        openShift.closingCashCalculated = calculatedCash;
+        openShift.closingCashDeclared = declared;
+        openShift.notes =
+          difference === 0
+            ? 'Caixa sem discrepâncias (Perfeito)'
+            : difference > 0
+            ? `Sobra de caixa de +${difference.toLocaleString('pt-AO')} Kz`
+            : `Quebra de caixa de ${difference.toLocaleString('pt-AO')} Kz`;
+        savedShift = await m.save(Shift, openShift);
+      }
+
+      const stillOpen = await m.find(Shift, { where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN }, order: { openedAt: 'DESC' } });
+      await m.query(`UPDATE "sale_points" SET "isOpen" = $1, "currentOperatorName" = $2, "updatedAt" = now() WHERE "id" = $3`, [
+        stillOpen.length > 0,
+        stillOpen[0]?.operatorName ?? null,
+        pointId,
+      ]);
+      const fresh = await m.findOne(SalePoint, { where: { id: pointId } });
+      return { success: true, point: fresh, shift: savedShift, calculatedCash, declaredCash: declared, difference };
     });
-
-    let savedShift = null;
-    if (openShift) {
-      openShift.status = ShiftStatus.CLOSED;
-      openShift.closedAt = new Date();
-      openShift.closingCashCalculated = calculatedCash;
-      openShift.closingCashDeclared = declared;
-      openShift.notes =
-        difference === 0
-          ? 'Caixa sem discrepâncias (Perfeito)'
-          : difference > 0
-          ? `Sobra de caixa de +${difference.toLocaleString('pt-AO')} Kz`
-          : `Quebra de caixa de ${difference.toLocaleString('pt-AO')} Kz`;
-      savedShift = await this.shiftRepo.save(openShift);
-    }
-
-    point.isOpen = false;
-    point.currentOperatorName = null;
-    await this.pointRepo.save(point);
-
-    return {
-      success: true,
-      point,
-      shift: savedShift,
-      calculatedCash,
-      declaredCash: declared,
-      difference,
-    };
   }
 
   /** Nomes de pontos e carteiras não podem repetir-se: as transferências usam o nome. */

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Invoice, PaymentMethod } from '../entities/invoice.entity';
@@ -6,6 +6,8 @@ import { InvoiceItem } from '../entities/invoice-item.entity';
 import { SalePoint } from '../entities/sale-point.entity';
 import { Shift, ShiftStatus } from '../entities/shift.entity';
 import { WalletType } from '../entities/wallet.entity';
+import { User, UserRole } from '../entities/user.entity';
+import { addCash } from '../cash.util';
 
 const OPERATOR_WALLET: Record<string, WalletType> = {
   UNITEL: WalletType.MSELLER,
@@ -48,11 +50,13 @@ export class InvoicesService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(salePointId?: string) {
+  async findAll(user: User, salePointId?: string) {
+    // Operadores só veem as faturas que eles próprios emitiram
+    const where: any = user.role === UserRole.ADMIN ? (salePointId ? { salePoint: { id: salePointId } } : {}) : { createdById: user.id };
     return this.invoiceRepo.find({
-      where: salePointId ? { salePoint: { id: salePointId } } : {},
+      where,
       order: { createdAt: 'DESC' },
-      take: 500,
+      take: user.role === UserRole.ADMIN ? 500 : 200,
       relations: ['items', 'salePoint'],
     });
   }
@@ -61,7 +65,13 @@ export class InvoicesService {
    * Emite uma fatura. Tudo acontece numa única transacção: ou grava tudo
    * (fatura, itens, número, saldo das carteiras, dinheiro do ponto) ou não grava nada.
    */
-  async create(data: CreateInvoiceInput) {
+  async create(data: CreateInvoiceInput, user: User) {
+    const isAdmin = user.role === UserRole.ADMIN;
+    // Operadores só vendem no seu ponto
+    if (!isAdmin) {
+      if (!user.salePointId) throw new BadRequestException('A sua conta não tem ponto de venda. Fale com o administrador.');
+      data = { ...data, salePointId: user.salePointId };
+    }
     // ---------- 1) Validar antes de tocar na base de dados ----------
     if (!data?.salePointId) throw new BadRequestException('Escolha o ponto de venda.');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(data.salePointId))) {
@@ -103,6 +113,12 @@ export class InvoicesService {
     }
     const subtotal = r2(lines.reduce((s, l) => s + l.total, 0));
 
+    // Permissões do operador: saldo (recargas/planos) e/ou produtos (cantina)
+    if (!isAdmin) {
+      if (nProdutos > 0 && !user.canSellProducts) throw new ForbiddenException('A sua conta não pode vender produtos.');
+      if (nProdutos === 0 && !user.canSellBalance) throw new ForbiddenException('A sua conta não pode vender saldo (recargas e planos).');
+    }
+
     // ---------- 2) Gravar tudo de uma vez ----------
     return this.dataSource.transaction(async (m) => {
       const salePoint = await m.findOne(SalePoint, { where: { id: data.salePointId } });
@@ -128,11 +144,12 @@ export class InvoicesService {
       const year = anoEmLuanda();
       const invoiceNumber = await this.nextInvoiceNumber(m, year);
 
-      // Turno aberto do ponto (para o histórico por turno)
+      // Turno aberto DESTE operador neste ponto (cada operador tem o seu caixa)
       const shift = await m.findOne(Shift, {
-        where: { salePoint: { id: salePoint.id }, status: ShiftStatus.OPEN },
+        where: { salePoint: { id: salePoint.id }, status: ShiftStatus.OPEN, userId: user.id },
         order: { openedAt: 'DESC' },
       });
+      if (!isAdmin && !shift) throw new BadRequestException('Abra o seu turno antes de vender.');
 
       const items = lines.map((l) => {
         const it = new InvoiceItem();
@@ -156,7 +173,8 @@ export class InvoicesService {
         taxRate: 0, // Sem IVA
         taxAmount: 0,
         total: subtotal,
-        operatorName: data.operatorName?.trim() || 'Operador',
+        operatorName: user.name,
+        createdById: user.id,
         salePoint,
         shift: shift ?? null,
         items,
@@ -165,10 +183,7 @@ export class InvoicesService {
 
       // Dinheiro físico entra no caixa do ponto (soma atómica)
       if (paymentMethod === PaymentMethod.CASH) {
-        await m.query(
-          `UPDATE "sale_points" SET "currentCashBalance" = "currentCashBalance" + $1, "updatedAt" = now() WHERE "id" = $2`,
-          [subtotal, salePoint.id],
-        );
+        await addCash(m, salePoint.id, subtotal, shift?.id);
       }
 
       return saved;
@@ -200,10 +215,8 @@ export class InvoicesService {
         await m.query(`UPDATE "wallets" SET "balance" = "balance" + $1, "updatedAt" = now() WHERE "type" = $2`, [amount, type]);
       }
       if (inv.paymentMethod === PaymentMethod.CASH && inv.salePoint) {
-        await m.query(
-          `UPDATE "sale_points" SET "currentCashBalance" = GREATEST("currentCashBalance" - $1, 0), "updatedAt" = now() WHERE "id" = $2`,
-          [Number(inv.total), inv.salePoint.id],
-        );
+        const [row] = await m.query(`SELECT "shiftId" FROM "invoices" WHERE "id" = $1`, [id]);
+        await addCash(m, inv.salePoint.id, -Number(inv.total), row?.shiftId);
       }
       await m.query(
         `UPDATE "invoices" SET "status" = 'ANULADA', "voidedAt" = now(), "voidReason" = $1, "updatedAt" = now() WHERE "id" = $2`,

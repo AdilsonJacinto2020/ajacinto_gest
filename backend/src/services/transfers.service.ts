@@ -4,6 +4,7 @@ import { DataSource, EntityManager, Repository } from 'typeorm';
 import { BalanceTransfer } from '../entities/balance-transfer.entity';
 import { Wallet } from '../entities/wallet.entity';
 import { SalePoint } from '../entities/sale-point.entity';
+import { onlyOpenShiftId } from '../cash.util';
 
 const r2 = (n: number) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const norm = (s: string) => String(s ?? '').trim().toLowerCase();
@@ -83,6 +84,16 @@ export class TransfersService {
     const affected = Array.isArray(res) ? res[1] : res?.rowCount;
     if (!affected) {
       throw new BadRequestException(`Saldo insuficiente em "${party.name}" para esta transferência.`);
+    }
+    // Sangria/recolha: se só há um operador com caixa aberto no ponto, o caixa dele acompanha
+    if (party.kind === 'point') {
+      const shiftId = await onlyOpenShiftId(m, party.id);
+      if (shiftId) {
+        await m.query(
+          `UPDATE "shifts" SET "cashBalance" = GREATEST("cashBalance" + $1, 0), "updatedAt" = now() WHERE "id" = $2 AND "cashBalance" IS NOT NULL`,
+          [delta, shiftId],
+        );
+      }
     }
   }
 }
