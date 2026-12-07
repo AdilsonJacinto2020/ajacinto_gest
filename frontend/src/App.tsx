@@ -8,11 +8,16 @@ import {
   BalanceAdjustmentRecord,
   SaleInvoiceRecord,
   InvestmentRecord,
+  AuthUser,
+  MyShift,
 } from "./types";
 import { OperatorTabs, TabId } from "./components/OperatorTabs";
 import { ProdutosVenda } from "./components/ProdutosVenda";
 import { Investimentos } from "./components/Investimentos";
 import { DefinicoesFatura } from "./components/DefinicoesFatura";
+import { Login } from "./components/Login";
+import { Operadores } from "./components/Operadores";
+import { PainelOperador } from "./components/PainelOperador";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
 import { PointShiftManager } from "./components/PointShiftManager";
@@ -23,7 +28,7 @@ import { ShiftCloseReport } from "./types";
 import { generateInvoicePDF, InvoicePrintData } from "./utils/pdfGenerator";
 import { Smartphone } from "lucide-react";
 
-import { api, API_BASE } from "./api";
+import { api, API_BASE, getToken, setToken } from "./api";
 const PM_LABEL: Record<string, string> = {
   CASH: "Dinheiro",
   TPA: "Multicaixa",
@@ -73,21 +78,92 @@ export default function App() {
   const fail = (title: string, e: unknown) =>
     showToast(title, e instanceof Error ? e.message : "Erro inesperado.", "error");
 
+  // ---------- Sessão (login) ----------
+  const [me, setMe] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authInfo, setAuthInfo] = useState<{ needsSetup: boolean; setupKeyRequired: boolean }>({ needsSetup: false, setupKeyRequired: false });
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [myShift, setMyShift] = useState<MyShift | null>(null);
+
+  const checkAuth = useCallback(async () => {
+    try {
+      if (getToken()) {
+        try {
+          setMe(await api<AuthUser>("/auth/me"));
+          return;
+        } catch (e) {
+          if (e instanceof Error && /ligação/i.test(e.message)) {
+            setOffline(true);
+            return;
+          }
+          setToken(null);
+        }
+      }
+      setAuthInfo(await api("/auth/status"));
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    } finally {
+      setAuthReady(true);
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    checkAuth();
+    const onExpired = () => {
+      setMe(null);
+      setCart([]);
+      checkAuth();
+    };
+    window.addEventListener("auth-expired", onExpired);
+    return () => window.removeEventListener("auth-expired", onExpired);
+  }, [checkAuth]);
+
+  const logout = () => {
+    setToken(null);
+    setMe(null);
+    setCart([]);
+    setPoints([]);
+    setInvoices([]);
+    checkAuth();
+  };
+
+  const changePassword = async () => {
+    const current = window.prompt("Senha actual:");
+    if (!current) return;
+    const next = window.prompt("Nova senha (mínimo 6 caracteres):");
+    if (!next) return;
+    try {
+      await api("/auth/change-password", { body: { current, next } });
+      showToast("Senha alterada", "Use a nova senha da próxima vez.", "success");
+    } catch (e) {
+      fail("Não foi possível mudar a senha", e);
+    }
+  };
+
   // Lê tudo da base de dados. É chamado ao abrir, ao voltar à app e depois de cada gravação,
   // por isso o que se vê no ecrã é sempre o que está guardado.
+  // O administrador carrega tudo; o operador só o que lhe diz respeito.
   const loadAll = useCallback(async () => {
+    if (!me) return;
+    const admin = me.role === "ADMIN";
     try {
-      const [pts, wls, trs, adj, inv, invs, cfg] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms] = await Promise.all([
         api<SalePointState[]>("/points"),
-        api<WalletState[]>("/wallets"),
-        api<TransferRecord[]>("/transfers"),
-        api<BalanceAdjustmentRecord[]>("/points/adjustments"),
+        admin ? api<WalletState[]>("/wallets") : Promise.resolve([] as WalletState[]),
+        admin ? api<TransferRecord[]>("/transfers") : Promise.resolve([] as TransferRecord[]),
+        admin ? api<BalanceAdjustmentRecord[]>("/points/adjustments") : Promise.resolve([] as BalanceAdjustmentRecord[]),
         api<SaleInvoiceRecord[]>("/invoices"),
-        api<InvestmentRecord[]>("/investments").catch(() => [] as InvestmentRecord[]),
+        admin ? api<InvestmentRecord[]>("/investments").catch(() => [] as InvestmentRecord[]) : Promise.resolve([] as InvestmentRecord[]),
         api<{ invoiceFooter: string }>("/settings").catch(() => ({ invoiceFooter: "" })),
+        admin ? api<AuthUser[]>("/users").catch(() => [] as AuthUser[]) : Promise.resolve([] as AuthUser[]),
+        admin ? Promise.resolve({ shift: null }) : api<{ shift: MyShift | null }>("/points/my-shift"),
       ]);
-      setInvoiceFooter(cfg.invoiceFooter || "");
       setInvestments(invs);
+      setInvoiceFooter(cfg.invoiceFooter || "");
+      setUsers(usrs);
+      setMyShift(ms.shift);
       setPoints(pts.map((p) => ({ ...p, currentCashBalance: Number(p.currentCashBalance) })));
       setWallets(wls.map((w) => ({ ...w, balance: Number(w.balance) })));
       setTransfers(trs.map((t) => ({ ...t, amount: Number(t.amount), createdAt: fmtDate(t.createdAt) })));
@@ -120,16 +196,29 @@ export default function App() {
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [me]);
 
   useEffect(() => {
+    if (!me) return;
     loadAll();
     const onVisible = () => {
       if (document.visibilityState === "visible") loadAll();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [loadAll]);
+  }, [loadAll, me]);
+
+  const isAdmin = me?.role === "ADMIN";
+  const allowedTabs: TabId[] = isAdmin
+    ? ["UNITEL", "AFRICELL", "ZAP", "DSTV", "PRODUTOS"]
+    : [
+        ...(me?.canSellBalance ? (["UNITEL", "AFRICELL", "ZAP", "DSTV"] as TabId[]) : []),
+        ...(me?.canSellProducts ? (["PRODUTOS"] as TabId[]) : []),
+      ];
+  useEffect(() => {
+    if (me && allowedTabs.length > 0 && !allowedTabs.includes(activeOperator)) setActiveOperator(allowedTabs[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me]);
   // Criar novo Ponto de Venda
   const handleCreatePoint = async (
     name: string,
@@ -226,6 +315,26 @@ export default function App() {
     }
   };
 
+  const handleCreateUser = async (d: any) => {
+    try {
+      await api("/users", { body: d });
+      await loadAll();
+      showToast("Operador criado", `${d.name} já pode entrar com o utilizador "${String(d.username).toLowerCase()}".`, "success");
+    } catch (e) {
+      fail("Não foi possível criar o operador", e);
+    }
+  };
+
+  const handleUpdateUser = async (id: string, d: any) => {
+    try {
+      await api(`/users/${id}/update`, { body: d });
+      await loadAll();
+      showToast("Operador atualizado", "Alterações guardadas.", "success");
+    } catch (e) {
+      fail("Não foi possível atualizar o operador", e);
+    }
+  };
+
   const handleSaveFooter = async (text: string) => {
     try {
       await api("/settings", { body: { invoiceFooter: text } });
@@ -243,7 +352,7 @@ export default function App() {
       return;
     }
     try {
-      await api(`/invoices/${invoiceId}/void`, { body: { reason: reason.trim(), operatorName: "Operador" } });
+      await api(`/invoices/${invoiceId}/void`, { body: { reason: reason.trim() } });
       await loadAll();
       showToast("Fatura Anulada", `${invoiceNumber} ficou ANULADA. O número não será reutilizado.`, "success");
     } catch (e) {
@@ -318,7 +427,7 @@ export default function App() {
       // Gerar relatório de fecho para exibição e impressão de comprovativo
       const report: ShiftCloseReport = {
         pointName: point?.name || "Ponto de Venda",
-        operatorName: point?.currentOperatorName || "Operador",
+        operatorName: me?.name || point?.currentOperatorName || "Operador",
         closedAt: new Date().toLocaleString("pt-AO"),
         openingCash: Number(data?.shift?.openingCash ?? 0),
         calculatedCash: calculated,
@@ -471,7 +580,7 @@ export default function App() {
           notes: invoiceNotes.trim() || undefined,
           paymentMethod,
           salePointId: currentPoint.id,
-          operatorName: currentPoint.currentOperatorName || "Operador",
+          operatorName: me?.name || currentPoint.currentOperatorName || "Operador",
           items: cart.map((it) => ({
             operator: it.operator,
             name: it.name,
@@ -489,7 +598,7 @@ export default function App() {
         clientNif: clientNif.trim() || undefined,
         clientPhone: clientPhone.trim() || undefined,
         paymentMethod: PM_LABEL[paymentMethod] ?? paymentMethod,
-        operatorName: saved.operatorName || "Operador",
+        operatorName: saved.operatorName || me?.name || "Operador",
         pointName: currentPoint.name,
         notes: invoiceNotes.trim() || undefined,
         footerText: invoiceFooter || undefined,
@@ -523,6 +632,41 @@ export default function App() {
     }
   };
 
+  if (!authReady) {
+    return (
+      <main className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        {offline ? (
+          <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl p-4 text-xs space-y-2 max-w-sm mx-4">
+            <p className="font-bold">⚠️ Sem ligação ao servidor.</p>
+            <p>
+              Servidor configurado: <span className="font-mono break-all">{API_BASE}</span>
+            </p>
+            <button onClick={checkAuth} className="px-3 py-1.5 bg-rose-600 text-white font-bold rounded-lg">
+              Tentar de novo
+            </button>
+          </div>
+        ) : (
+          "A carregar…"
+        )}
+      </main>
+    );
+  }
+  if (!me) {
+    return (
+      <>
+        <Login needsSetup={authInfo.needsSetup} setupKeyRequired={authInfo.setupKeyRequired} onLoggedIn={setMe} />
+        {offline && (
+          <div className="fixed bottom-3 left-3 right-3 bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl p-3 text-xs">
+            Sem ligação ao servidor <span className="font-mono">{API_BASE}</span>.{" "}
+            <button onClick={checkAuth} className="font-bold underline">
+              Tentar de novo
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+
   const currentProducts = catalog.filter((p) => p.operator === activeOperator);
 
   // Produtos já vendidos antes (únicos por nome+preço), para repetir com um toque
@@ -555,11 +699,18 @@ export default function App() {
             </div>
           </div>
 
-          {/* <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold bg-brand-50 text-brand-700 border border-brand-200 px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow-xs">
-              <Smartphone size={13} /> Mobile-First React
-            </span>
-          </div> */}
+          <div className="flex items-center gap-2 text-right">
+            <div className="leading-tight">
+              <div className="text-xs font-bold text-slate-800">{me.name}</div>
+              <div className="text-[10px] text-slate-500">{isAdmin ? "Administrador" : "Operador"}</div>
+            </div>
+            <button onClick={changePassword} className="text-[11px] font-semibold text-slate-600 border border-slate-200 rounded-lg px-2 py-1">
+              Senha
+            </button>
+            <button onClick={logout} className="text-[11px] font-bold text-rose-700 border border-rose-200 rounded-lg px-2 py-1">
+              Sair
+            </button>
+          </div>
         </div>
       </header>
 
@@ -579,7 +730,17 @@ export default function App() {
           </div>
         )}
 
-        {points.length > 0 ? (
+        {!isAdmin ? (
+          <PainelOperador
+            userName={me.name}
+            point={points[0]}
+            shift={myShift}
+            invoices={invoices}
+            onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
+            onClose={(pid, declared) => handleCloseShift(pid, declared)}
+            onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
+          />
+        ) : points.length > 0 ? (
           <PointShiftManager
             points={points}
             wallets={wallets}
@@ -618,10 +779,17 @@ export default function App() {
             </span>
           </div>
 
-          <OperatorTabs
-            activeOperator={activeOperator}
-            onChange={(op) => setActiveOperator(op)}
-          />
+          {allowedTabs.length === 0 ? (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3 text-xs mb-3">
+              A sua conta ainda não tem permissão para vender. Fale com o administrador.
+            </div>
+          ) : (
+            <OperatorTabs
+              activeOperator={activeOperator}
+              onChange={(op) => setActiveOperator(op)}
+              allowed={allowedTabs}
+            />
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -658,7 +826,9 @@ export default function App() {
         </div>
       </div>
 
+      {isAdmin && (
       <div className="max-w-7xl mx-auto px-4 pt-5 space-y-3">
+        <Operadores users={users} points={points} onCreate={handleCreateUser} onUpdate={handleUpdateUser} />
         <DefinicoesFatura footer={invoiceFooter} onSave={handleSaveFooter} />
         <Investimentos
           investments={investments}
@@ -668,6 +838,7 @@ export default function App() {
           onMovement={handleInvestmentMovement}
         />
       </div>
+      )}
 
       {thermalData && (
         <ThermalReceipt

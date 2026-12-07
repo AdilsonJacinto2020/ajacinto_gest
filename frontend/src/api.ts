@@ -8,6 +8,26 @@ export const API_BASE = (
 
 export class ApiError extends Error {}
 
+// Sessão (login). O token fica guardado só para não ter de entrar de cada vez que abre a página.
+const TOKEN_KEY = "ajg_token";
+let memToken: string | null = null;
+export const getToken = (): string | null => {
+  try {
+    return memToken ?? localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return memToken;
+  }
+};
+export const setToken = (t: string | null) => {
+  memToken = t;
+  try {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* sem armazenamento: a sessão dura até fechar a página */
+  }
+};
+
 interface ApiOptions {
   method?: string;
   body?: unknown;
@@ -28,7 +48,11 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     res = await fetch(`${API_BASE}${path}`, {
       method: opts.method ?? (hasBody ? "POST" : "GET"),
       // Só envia Content-Type quando há corpo (evita pedidos extra de verificação nos GET)
-      headers: { ...(hasBody ? { "Content-Type": "application/json" } : {}), ...(opts.headers || {}) },
+      headers: {
+        ...(hasBody ? { "Content-Type": "application/json" } : {}),
+        ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+        ...(opts.headers || {}),
+      },
       body: hasBody ? JSON.stringify(opts.body) : undefined,
       signal: controller.signal,
     });
@@ -43,6 +67,12 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     data = await res.json();
   } catch {
     /* resposta sem corpo */
+  }
+
+  if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/setup")) {
+    // Sessão acabou ou a conta foi desactivada: volta ao ecrã de entrada
+    setToken(null);
+    window.dispatchEvent(new Event("auth-expired"));
   }
 
   if (!res.ok) {
