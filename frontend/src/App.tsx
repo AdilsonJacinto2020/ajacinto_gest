@@ -12,6 +12,7 @@ import {
 import { OperatorTabs, TabId } from "./components/OperatorTabs";
 import { ProdutosVenda } from "./components/ProdutosVenda";
 import { Investimentos } from "./components/Investimentos";
+import { DefinicoesFatura } from "./components/DefinicoesFatura";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
 import { PointShiftManager } from "./components/PointShiftManager";
@@ -51,6 +52,8 @@ export default function App() {
   const [adjustments, setAdjustments] = useState<BalanceAdjustmentRecord[]>([]);
   const [invoices, setInvoices] = useState<SaleInvoiceRecord[]>([]);
   const [investments, setInvestments] = useState<InvestmentRecord[]>([]);
+  const [invoiceFooter, setInvoiceFooter] = useState("");
+  const [invoiceNotes, setInvoiceNotes] = useState("");
 
   // Sistema de Toasts Elegantes
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -74,14 +77,16 @@ export default function App() {
   // por isso o que se vê no ecrã é sempre o que está guardado.
   const loadAll = useCallback(async () => {
     try {
-      const [pts, wls, trs, adj, inv, invs] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs, cfg] = await Promise.all([
         api<SalePointState[]>("/points"),
         api<WalletState[]>("/wallets"),
         api<TransferRecord[]>("/transfers"),
         api<BalanceAdjustmentRecord[]>("/points/adjustments"),
         api<SaleInvoiceRecord[]>("/invoices"),
         api<InvestmentRecord[]>("/investments").catch(() => [] as InvestmentRecord[]),
+        api<{ invoiceFooter: string }>("/settings").catch(() => ({ invoiceFooter: "" })),
       ]);
+      setInvoiceFooter(cfg.invoiceFooter || "");
       setInvestments(invs);
       setPoints(pts.map((p) => ({ ...p, currentCashBalance: Number(p.currentCashBalance) })));
       setWallets(wls.map((w) => ({ ...w, balance: Number(w.balance) })));
@@ -218,6 +223,31 @@ export default function App() {
       showToast("Pagamento Registado", `${type === "JUROS" ? "Juros" : "Devolução"}: ${amount.toLocaleString("pt-AO")} Kz.`, "success");
     } catch (e) {
       fail("Não foi possível registar o pagamento", e);
+    }
+  };
+
+  const handleSaveFooter = async (text: string) => {
+    try {
+      await api("/settings", { body: { invoiceFooter: text } });
+      await loadAll();
+      showToast("Texto Guardado", "Vai aparecer nas próximas faturas.", "success");
+    } catch (e) {
+      fail("Não foi possível guardar o texto", e);
+    }
+  };
+
+  const handleVoidInvoice = async (invoiceId: string, invoiceNumber: string) => {
+    const reason = window.prompt(`ANULAR a fatura ${invoiceNumber}\n\nEscreva o motivo (obrigatório). A fatura fica no histórico como ANULADA e o valor volta ao caixa/carteira.`);
+    if (!reason || reason.trim().length < 3) {
+      showToast("Anulação Cancelada", "Nada foi alterado.", "info");
+      return;
+    }
+    try {
+      await api(`/invoices/${invoiceId}/void`, { body: { reason: reason.trim(), operatorName: "Operador" } });
+      await loadAll();
+      showToast("Fatura Anulada", `${invoiceNumber} ficou ANULADA. O número não será reutilizado.`, "success");
+    } catch (e) {
+      fail("Não foi possível anular", e);
     }
   };
 
@@ -438,6 +468,7 @@ export default function App() {
           clientName: clientName.trim() || "Consumidor Final",
           clientNif: clientNif.trim() || undefined,
           clientPhone: clientPhone.trim() || undefined,
+          notes: invoiceNotes.trim() || undefined,
           paymentMethod,
           salePointId: currentPoint.id,
           operatorName: currentPoint.currentOperatorName || "Operador",
@@ -460,6 +491,8 @@ export default function App() {
         paymentMethod: PM_LABEL[paymentMethod] ?? paymentMethod,
         operatorName: saved.operatorName || "Operador",
         pointName: currentPoint.name,
+        notes: invoiceNotes.trim() || undefined,
+        footerText: invoiceFooter || undefined,
         items: cart.map((it) => ({
           operator: it.operator,
           productName: it.name,
@@ -480,6 +513,7 @@ export default function App() {
       setClientName("");
       setClientNif("");
       setClientPhone("");
+      setInvoiceNotes("");
       await loadAll();
     } catch (e) {
       // Nada foi gravado: o carrinho fica como está para tentar de novo.
@@ -564,6 +598,7 @@ export default function App() {
             onAdjustWalletBalance={handleAdjustWalletBalance}
             onResetSystemData={handleResetSystemData}
             onNotify={showToast}
+            onVoidInvoice={handleVoidInvoice}
           />
         ) : (
           !offline && (
@@ -608,6 +643,8 @@ export default function App() {
               clientNif={clientNif}
               clientPhone={clientPhone}
               paymentMethod={paymentMethod}
+              notes={invoiceNotes}
+              onNotesChange={setInvoiceNotes}
               onUpdateQuantity={handleUpdateQuantity}
               onUpdateRecipient={handleUpdateRecipient}
               onRemoveItem={handleRemoveItem}
@@ -621,7 +658,8 @@ export default function App() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 pt-5">
+      <div className="max-w-7xl mx-auto px-4 pt-5 space-y-3">
+        <DefinicoesFatura footer={invoiceFooter} onSave={handleSaveFooter} />
         <Investimentos
           investments={investments}
           wallets={wallets}
