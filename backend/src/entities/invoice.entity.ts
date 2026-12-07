@@ -54,7 +54,16 @@ export class Invoice {
   total: number;
 
   @Column({ default: 'EMITIDA' })
-  status: string;
+  status: string; // 'EMITIDA' | 'ANULADA'
+
+  @Column({ type: 'text', nullable: true })
+  notes: string | null; // Observações escritas na fatura
+
+  @Column({ type: 'timestamp', nullable: true })
+  voidedAt: Date | null;
+
+  @Column({ type: 'text', nullable: true })
+  voidReason: string | null;
 
   @ManyToOne(() => SalePoint, { eager: true })
   salePoint: SalePoint;
