@@ -11,6 +11,8 @@ export interface InvoicePrintData {
   paymentMethod: string;
   operatorName: string;
   pointName: string;
+  notes?: string;
+  footerText?: string;
   items: Array<{
     operator: string;
     productName: string;
@@ -230,6 +232,24 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
   doc.setFont("helvetica", "normal");
   doc.setTextColor(15, 23, 42);
   doc.text(data.paymentMethod, 14, finalY + 12);
+
+  // Observações da fatura e texto fixo (IBAN, etc.)
+  let extraY = finalY + 32;
+  const blocos: Array<[string, string]> = [];
+  if (data.notes?.trim()) blocos.push(["OBSERVAÇÕES", data.notes.trim()]);
+  if (data.footerText?.trim()) blocos.push(["INFORMAÇÕES", data.footerText.trim()]);
+  for (const [titulo, texto] of blocos) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(titulo, 14, extraY);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    const linhas = doc.splitTextToSize(texto, 182) as string[];
+    doc.text(linhas, 14, extraY + 5);
+    extraY += 5 + linhas.length * 4 + 4;
+  }
 
   // Bloco 7: Rodapé Fiscal / Informativo
   doc.setDrawColor(226, 232, 240);
