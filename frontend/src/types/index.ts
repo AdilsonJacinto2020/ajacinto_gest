@@ -1,7 +1,7 @@
 export interface CartItem {
   id: string;
   catalogId: string;
-  operator: "UNITEL" | "AFRICELL" | "ZAP" | "DSTV";
+  operator: "UNITEL" | "AFRICELL" | "ZAP" | "DSTV" | "PRODUTOS";
   name: string;
   category: string;
   price: number;
@@ -92,4 +92,27 @@ export interface SaleInvoiceRecord {
     unitPrice: number;
     totalPrice: number;
   }>;
+}
+
+export interface InvestmentMovement {
+  id: string;
+  type: "JUROS" | "DEVOLUCAO";
+  amount: number;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface InvestmentRecord {
+  id: string;
+  investorName: string;
+  amount: number;
+  monthlyRate: number;
+  startDate: string;
+  termMonths: number;
+  notes?: string | null;
+  returned: number;
+  interestPaid: number;
+  outstanding: number;
+  monthlyInterest: number;
+  movements: InvestmentMovement[];
 }
