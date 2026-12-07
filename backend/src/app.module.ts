@@ -1,4 +1,5 @@
 import { Module, OnModuleInit } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
 import { SalePoint } from './entities/sale-point.entity';
@@ -21,6 +22,10 @@ import { WalletsController } from './controllers/wallets.controller';
 import { AdminController } from './controllers/admin.controller';
 import { InvestmentsController } from './controllers/investments.controller';
 import { SettingsController } from './controllers/settings.controller';
+import { AuthController } from './controllers/auth.controller';
+import { UsersController } from './controllers/users.controller';
+import { AuthGuard } from './auth/auth.guard';
+import { UsersService } from './services/users.service';
 
 import { PointsService } from './services/points.service';
 import { InvoicesService } from './services/invoices.service';
@@ -71,8 +76,18 @@ import { InvestmentsService } from './services/investments.service';
     AdminController,
     InvestmentsController,
     SettingsController,
+    AuthController,
+    UsersController,
   ],
-  providers: [PointsService, InvoicesService, TransfersService, WalletsService, InvestmentsService],
+  providers: [
+    PointsService,
+    InvoicesService,
+    TransfersService,
+    WalletsService,
+    InvestmentsService,
+    UsersService,
+    { provide: APP_GUARD, useClass: AuthGuard },
+  ],
 })
 export class AppModule implements OnModuleInit {
   constructor(
