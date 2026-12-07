@@ -80,6 +80,9 @@ export interface SaleInvoiceRecord {
   total: number;
   operatorName: string;
   createdAt: string;
+  notes?: string | null;
+  status?: string;
+  voidReason?: string | null;
   salePoint?: {
     id: string;
     name: string;
