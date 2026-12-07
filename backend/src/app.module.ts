@@ -12,6 +12,7 @@ import { CashExpense } from './entities/cash-expense.entity';
 import { BalanceAdjustment } from './entities/balance-adjustment.entity';
 import { DocumentSequence } from './entities/document-sequence.entity';
 import { Investment, InvestmentMovement } from './entities/investment.entity';
+import { AppSetting } from './entities/app-setting.entity';
 
 import { PointsController } from './controllers/points.controller';
 import { InvoicesController } from './controllers/invoices.controller';
@@ -19,6 +20,7 @@ import { TransfersController } from './controllers/transfers.controller';
 import { WalletsController } from './controllers/wallets.controller';
 import { AdminController } from './controllers/admin.controller';
 import { InvestmentsController } from './controllers/investments.controller';
+import { SettingsController } from './controllers/settings.controller';
 
 import { PointsService } from './services/points.service';
 import { InvoicesService } from './services/invoices.service';
@@ -58,6 +60,7 @@ import { InvestmentsService } from './services/investments.service';
       DocumentSequence,
       Investment,
       InvestmentMovement,
+      AppSetting,
     ]),
   ],
   controllers: [
@@ -67,6 +70,7 @@ import { InvestmentsService } from './services/investments.service';
     WalletsController,
     AdminController,
     InvestmentsController,
+    SettingsController,
   ],
   providers: [PointsService, InvoicesService, TransfersService, WalletsService, InvestmentsService],
 })
