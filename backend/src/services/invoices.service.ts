@@ -26,6 +26,7 @@ export interface CreateInvoiceInput {
   clientName?: string;
   clientNif?: string;
   clientPhone?: string;
+  notes?: string;
   paymentMethod: PaymentMethod;
   salePointId: string;
   operatorName: string;
@@ -73,6 +74,9 @@ export class InvoicesService {
     if (!Object.values(PaymentMethod).includes(paymentMethod)) {
       throw new BadRequestException('Forma de pagamento inválida.');
     }
+
+    const notes = String(data.notes ?? '').trim();
+    if (notes.length > 500) throw new BadRequestException('As observações são demasiado longas (máximo 500 caracteres).');
 
     const lines = data.items.map((it) => {
       const operator = String(it.operator || '').toUpperCase();
@@ -146,6 +150,7 @@ export class InvoicesService {
         clientName: data.clientName?.trim() || 'Consumidor Final',
         clientNif: data.clientNif?.trim() || null,
         clientPhone: data.clientPhone?.trim() || null,
+        notes: notes || null,
         paymentMethod,
         subtotal,
         taxRate: 0, // Sem IVA
@@ -167,6 +172,44 @@ export class InvoicesService {
       }
 
       return saved;
+    });
+  }
+
+  /**
+   * Anula uma fatura. Nunca apaga: fica no histórico como ANULADA, o número não se reutiliza,
+   * as carteiras recuperam o valor das recargas e o caixa do ponto devolve o dinheiro recebido.
+   */
+  async voidInvoice(id: string, reason: string, by?: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id))) {
+      throw new NotFoundException('Fatura não encontrada.');
+    }
+    const why = String(reason ?? '').trim();
+    if (why.length < 3) throw new BadRequestException('Escreva o motivo da anulação.');
+    return this.dataSource.transaction(async (m) => {
+      const inv = await m.findOne(Invoice, { where: { id }, relations: ['items', 'salePoint'] });
+      if (!inv) throw new NotFoundException('Fatura não encontrada.');
+      if (inv.status === 'ANULADA') throw new BadRequestException('Esta fatura já está anulada.');
+
+      const porCarteira = new Map<WalletType, number>();
+      for (const it of inv.items) {
+        const t = OPERATOR_WALLET[String(it.operator).toUpperCase()];
+        if (!t) continue;
+        porCarteira.set(t, r2((porCarteira.get(t) ?? 0) + Number(it.totalPrice)));
+      }
+      for (const [type, amount] of porCarteira) {
+        await m.query(`UPDATE "wallets" SET "balance" = "balance" + $1, "updatedAt" = now() WHERE "type" = $2`, [amount, type]);
+      }
+      if (inv.paymentMethod === PaymentMethod.CASH && inv.salePoint) {
+        await m.query(
+          `UPDATE "sale_points" SET "currentCashBalance" = GREATEST("currentCashBalance" - $1, 0), "updatedAt" = now() WHERE "id" = $2`,
+          [Number(inv.total), inv.salePoint.id],
+        );
+      }
+      await m.query(
+        `UPDATE "invoices" SET "status" = 'ANULADA', "voidedAt" = now(), "voidReason" = $1, "updatedAt" = now() WHERE "id" = $2`,
+        [by ? `${why} (por ${by})` : why, id],
+      );
+      return m.findOne(Invoice, { where: { id }, relations: ['items', 'salePoint'] });
     });
   }
 
