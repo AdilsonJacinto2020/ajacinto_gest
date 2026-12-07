@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Query, Param } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Param, Req } from '@nestjs/common';
+import { AdminOnly } from '../auth/decorators';
 import { InvoicesService } from '../services/invoices.service';
 import { PaymentMethod } from '../entities/invoice.entity';
 
@@ -7,8 +8,8 @@ export class InvoicesController {
   constructor(private readonly invoicesService: InvoicesService) {}
 
   @Get()
-  async getInvoices(@Query('salePointId') salePointId?: string) {
-    return this.invoicesService.findAll(salePointId);
+  async getInvoices(@Req() req: any, @Query('salePointId') salePointId?: string) {
+    return this.invoicesService.findAll(req.user, salePointId);
   }
 
   @Post()
@@ -30,12 +31,14 @@ export class InvoicesController {
         price: number;
       }>;
     },
+    @Req() req: any,
   ) {
-    return this.invoicesService.create(body);
+    return this.invoicesService.create(body, req.user);
   }
 
+  @AdminOnly()
   @Post(':id/void')
-  async voidInvoice(@Param('id') id: string, @Body() body: { reason: string; operatorName?: string }) {
-    return this.invoicesService.voidInvoice(id, body?.reason, body?.operatorName);
+  async voidInvoice(@Param('id') id: string, @Body() body: { reason: string }, @Req() req: any) {
+    return this.invoicesService.voidInvoice(id, body?.reason, req.user.name);
   }
 }

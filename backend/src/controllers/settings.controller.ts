@@ -2,6 +2,7 @@ import { BadRequestException, Controller, Get, Post, Body } from '@nestjs/common
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AppSetting } from '../entities/app-setting.entity';
+import { AdminOnly } from '../auth/decorators';
 
 const FOOTER_KEY = 'invoice_footer';
 
@@ -15,6 +16,7 @@ export class SettingsController {
     return { invoiceFooter: row?.value ?? '' };
   }
 
+  @AdminOnly()
   @Post()
   async save(@Body() body: { invoiceFooter?: string }) {
     const v = String(body?.invoiceFooter ?? '');

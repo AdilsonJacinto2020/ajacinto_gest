@@ -1,6 +1,8 @@
 import { Controller, Get, Post, Param, Body } from '@nestjs/common';
+import { AdminOnly } from '../auth/decorators';
 import { WalletsService } from '../services/wallets.service';
 
+@AdminOnly()
 @Controller('wallets')
 export class WalletsController {
   constructor(private readonly walletsService: WalletsService) {}

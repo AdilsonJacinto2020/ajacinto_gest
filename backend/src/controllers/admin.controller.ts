@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'crypto';
+import { AdminOnly } from '../auth/decorators';
 import {
   Controller,
   Post,
@@ -16,6 +17,7 @@ function keysMatch(received: string | undefined, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+@AdminOnly()
 @Controller('admin')
 export class AdminController {
   constructor(
