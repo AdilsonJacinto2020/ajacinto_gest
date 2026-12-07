@@ -48,6 +48,7 @@ interface PointShiftManagerProps {
   onAdjustWalletBalance: (walletId: string, newBalance: number, reason: string, operator: string) => void;
   onResetSystemData?: () => void;
   onNotify?: (title: string, desc?: string, type?: "success" | "info" | "error") => void;
+  onVoidInvoice?: (invoiceId: string, invoiceNumber: string) => void;
 }
 
 export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
@@ -68,6 +69,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
   onAdjustWalletBalance,
   onResetSystemData,
   onNotify,
+  onVoidInvoice,
 }) => {
   const notify = (title: string, desc?: string, type: "success" | "info" | "error" = "info") => {
     if (onNotify) {
@@ -134,8 +136,10 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
       inv.salePoint?.id === activePoint?.id ||
       inv.salePoint?.name === activePoint?.name
   );
-  const totalVendidoNoPonto = pointInvoices.reduce((acc, inv) => acc + Number(inv.total || 0), 0);
+  // Faturas anuladas não contam nos totais vendidos
+  const totalVendidoNoPonto = pointInvoices.filter((inv) => inv.status !== "ANULADA").reduce((acc, inv) => acc + Number(inv.total || 0), 0);
   const totalVendidoDinheiro = pointInvoices
+    .filter((inv) => inv.status !== "ANULADA")
     .filter((inv) => inv.paymentMethod === "Dinheiro" || inv.paymentMethod === "CASH")
     .reduce((acc, inv) => acc + Number(inv.total || 0), 0);
   const totalVendidoTpa = totalVendidoNoPonto - totalVendidoDinheiro;
@@ -761,21 +765,41 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                       {pointInvoices.map((inv) => (
                         <div
                           key={inv.id}
-                          className="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex items-center justify-between"
+                          className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
+                            inv.status === "ANULADA" ? "bg-rose-50 border-rose-200" : "bg-slate-50 border-slate-200"
+                          }`}
                         >
                           <div>
-                            <div className="font-bold text-xs text-slate-900">
+                            <div className={`font-bold text-xs text-slate-900 ${inv.status === "ANULADA" ? "line-through" : ""}`}>
                               {inv.invoiceNumber} • {inv.clientName}
+                              {inv.status === "ANULADA" && (
+                                <span className="ml-1.5 no-underline text-[10px] font-black text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">
+                                  ANULADA
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500">
                               {inv.createdAt} | Op: {inv.operatorName} | Pagamento:{" "}
                               {inv.paymentMethod}
                             </div>
+                            {inv.notes && <div className="text-[11px] text-slate-600">Obs: {inv.notes}</div>}
+                            {inv.status === "ANULADA" && inv.voidReason && (
+                              <div className="text-[11px] text-rose-700">Motivo: {inv.voidReason}</div>
+                            )}
                           </div>
-                          <div className="text-right">
-                            <span className="font-black text-sm text-brand-700">
+                          <div className="text-right shrink-0">
+                            <span className={`font-black text-sm ${inv.status === "ANULADA" ? "text-slate-400 line-through" : "text-brand-700"}`}>
                               {Number(inv.total).toLocaleString("pt-AO")} Kz
                             </span>
+                            {inv.status !== "ANULADA" && onVoidInvoice && (
+                              <button
+                                type="button"
+                                onClick={() => onVoidInvoice(inv.id, inv.invoiceNumber)}
+                                className="block ml-auto mt-1 text-[11px] font-bold text-rose-600"
+                              >
+                                Anular
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}

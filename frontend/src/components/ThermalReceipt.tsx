@@ -133,6 +133,9 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
               </div>
             </div>
 
+${data.notes ? `<div style="margin-top: 6px; font-size: 9px;"><strong>Obs:</strong> ${String(data.notes).replace(/</g, "&lt;").replace(/\n/g, "<br />")}</div>` : ""}
+            ${data.footerText ? `<div style="margin-top: 6px; font-size: 9px; color: #333;">${String(data.footerText).replace(/</g, "&lt;").replace(/\n/g, "<br />")}</div>` : ""}
+
             <div class="border-t text-center" style="margin-top: 8px; padding-top: 6px; font-size: 8.5px; color: #555;">
               Obrigado pela preferência!<br />
               ${COMPANY_INFO.footerNotice}
@@ -327,6 +330,15 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
                 Forma de Pagamento: <strong>{data.paymentMethod}</strong>
               </div>
             </div>
+
+            {data.notes && (
+              <div className="mt-2 text-[10px] text-slate-800 whitespace-pre-line">
+                <strong>Obs:</strong> {data.notes}
+              </div>
+            )}
+            {data.footerText && (
+              <div className="mt-2 text-[10px] text-slate-700 whitespace-pre-line">{data.footerText}</div>
+            )}
 
             <div className="border-t border-dashed border-slate-400 mt-2.5 pt-2 text-center text-[9px] text-slate-500 leading-tight">
               Obrigado pela preferência!

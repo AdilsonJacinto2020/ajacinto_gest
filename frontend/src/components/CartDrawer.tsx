@@ -8,6 +8,8 @@ interface CartDrawerProps {
   clientNif: string;
   clientPhone: string;
   paymentMethod: "CASH" | "TPA" | "TRANSFER";
+  notes: string;
+  onNotesChange: (val: string) => void;
   onUpdateQuantity: (id: string, delta: number) => void;
   onUpdateRecipient: (id: string, recipient: string) => void;
   onRemoveItem: (id: string) => void;
@@ -24,6 +26,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   clientNif,
   clientPhone,
   paymentMethod,
+  notes,
+  onNotesChange,
   onUpdateQuantity,
   onUpdateRecipient,
   onRemoveItem,
@@ -150,6 +154,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               className="px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-brand-500"
             />
           </div>
+        </div>
+
+        <div className="mt-3">
+          <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+            Observações (aparecem na fatura)
+          </div>
+          <textarea
+            value={notes}
+            onChange={(e) => onNotesChange(e.target.value)}
+            maxLength={500}
+            rows={2}
+            placeholder="Ex.: pago por transferência, entrega amanhã…"
+            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
         </div>
 
         <div className="mt-3">
