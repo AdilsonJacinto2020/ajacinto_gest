@@ -19,7 +19,7 @@ function bootstrap(): Promise<Handler> {
       app.enableCors({
         origin: origins && origins.length ? origins : '*',
         methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-        allowedHeaders: 'Content-Type, x-admin-key',
+        allowedHeaders: 'Content-Type, Authorization, x-admin-key',
       });
       await app.init();
       return app.getHttpAdapter().getInstance() as Handler;
