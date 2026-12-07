@@ -7,9 +7,10 @@ export type TabId = Operator | "PRODUTOS";
 interface OperatorTabsProps {
   activeOperator: TabId;
   onChange: (op: TabId) => void;
+  allowed?: TabId[];
 }
 
-export const OperatorTabs: React.FC<OperatorTabsProps> = ({ activeOperator, onChange }) => {
+export const OperatorTabs: React.FC<OperatorTabsProps> = ({ activeOperator, onChange, allowed }) => {
   const tabs = [
     {
       id: "UNITEL" as Operator,
@@ -55,7 +56,7 @@ export const OperatorTabs: React.FC<OperatorTabsProps> = ({ activeOperator, onCh
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
-      {tabs.map((tab) => {
+      {tabs.filter((t) => !allowed || allowed.includes(t.id)).map((tab) => {
         const Icon = tab.icon;
         const isActive = activeOperator === tab.id;
         return (
