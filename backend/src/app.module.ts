@@ -11,17 +11,20 @@ import { User, UserRole } from './entities/user.entity';
 import { CashExpense } from './entities/cash-expense.entity';
 import { BalanceAdjustment } from './entities/balance-adjustment.entity';
 import { DocumentSequence } from './entities/document-sequence.entity';
+import { Investment, InvestmentMovement } from './entities/investment.entity';
 
 import { PointsController } from './controllers/points.controller';
 import { InvoicesController } from './controllers/invoices.controller';
 import { TransfersController } from './controllers/transfers.controller';
 import { WalletsController } from './controllers/wallets.controller';
 import { AdminController } from './controllers/admin.controller';
+import { InvestmentsController } from './controllers/investments.controller';
 
 import { PointsService } from './services/points.service';
 import { InvoicesService } from './services/invoices.service';
 import { TransfersService } from './services/transfers.service';
 import { WalletsService } from './services/wallets.service';
+import { InvestmentsService } from './services/investments.service';
 
 @Module({
   imports: [
@@ -53,6 +56,8 @@ import { WalletsService } from './services/wallets.service';
       CashExpense,
       BalanceAdjustment,
       DocumentSequence,
+      Investment,
+      InvestmentMovement,
     ]),
   ],
   controllers: [
@@ -61,8 +66,9 @@ import { WalletsService } from './services/wallets.service';
     TransfersController,
     WalletsController,
     AdminController,
+    InvestmentsController,
   ],
-  providers: [PointsService, InvoicesService, TransfersService, WalletsService],
+  providers: [PointsService, InvoicesService, TransfersService, WalletsService, InvestmentsService],
 })
 export class AppModule implements OnModuleInit {
   constructor(
