@@ -1,121 +1,37 @@
-export interface CartItem {
-  id: string;
-  catalogId: string;
-  operator: "UNITEL" | "AFRICELL" | "ZAP" | "DSTV" | "PRODUTOS";
-  name: string;
-  category: string;
-  price: number;
-  recipient: string;
-  quantity: number;
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { ExpressAdapter } from '@nestjs/platform-express';
+import { AppModule } from '../src/app.module';
+
+// Entrada para a Vercel (função serverless).
+// A app Nest arranca UMA vez por instância e é reutilizada nos pedidos seguintes.
+// Guardamos a "promessa" do arranque (não só o resultado): se chegarem vários pedidos
+// ao mesmo tempo com a instância ainda fria, todos esperam pelo mesmo arranque em vez
+// de cada um criar a sua própria app e ligações à base de dados.
+type Handler = (req: any, res: any) => void;
+let booting: Promise<Handler> | null = null;
+
+function bootstrap(): Promise<Handler> {
+  if (!booting) {
+    booting = (async () => {
+      const app = await NestFactory.create(AppModule, new ExpressAdapter());
+      const origins = process.env.CORS_ORIGIN?.split(',').map((o) => o.trim()).filter(Boolean);
+      app.enableCors({
+        origin: origins && origins.length ? origins : '*',
+        methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+        allowedHeaders: 'Content-Type, Authorization, x-admin-key',
+      });
+      await app.init();
+      return app.getHttpAdapter().getInstance() as Handler;
+    })().catch((err) => {
+      booting = null; // se falhar (ex.: base de dados em arranque), o próximo pedido tenta de novo
+      throw err;
+    });
+  }
+  return booting;
 }
 
-export interface SalePointState {
-  id: string;
-  name: string;
-  location: string;
-  currentCashBalance: number;
-  isOpen: boolean;
-  assignedOperatorName?: string | null;
-  currentOperatorName: string | null;
-}
-
-export interface CashExpenseRecord {
-  id: string;
-  salePointId: string;
-  amount: number;
-  reason: string;
-  operatorName: string;
-  createdAt: string;
-}
-
-export interface WalletState {
-  id: string;
-  type: "MSELLER" | "AFRIMONEY" | "TELPLAY_ZAP" | "CAIXA_GERAL";
-  name: string;
-  balance: number;
-}
-
-export interface TransferRecord {
-  id: string;
-  originName: string;
-  destinationName: string;
-  amount: number;
-  createdAt: string;
-  transferredBy: string;
-  reason?: string;
-}
-
-export interface BalanceAdjustmentRecord {
-  id: string;
-  targetType: "SALE_POINT" | "WALLET";
-  targetId?: string;
-  targetName: string;
-  previousBalance: number;
-  newBalance: number;
-  difference: number;
-  reason: string;
-  adjustedBy: string;
-  createdAt: string;
-}
-
-export interface ShiftCloseReport {
-  pointName: string;
-  operatorName: string;
-  openedAt?: string;
-  closedAt: string;
-  openingCash: number;
-  calculatedCash: number;
-  declaredCash: number;
-  difference: number;
-  totalSalesCash: number;
-  totalExpenses: number;
-}
-
-export interface SaleInvoiceRecord {
-  id: string;
-  invoiceNumber: string;
-  clientName: string;
-  clientNif?: string;
-  paymentMethod: string;
-  total: number;
-  operatorName: string;
-  createdAt: string;
-  notes?: string | null;
-  status?: string;
-  voidReason?: string | null;
-  salePoint?: {
-    id: string;
-    name: string;
-  };
-  items?: Array<{
-    operator: string;
-    productName: string;
-    recipient: string;
-    quantity: number;
-    unitPrice: number;
-    totalPrice: number;
-  }>;
-}
-
-export interface InvestmentMovement {
-  id: string;
-  type: "JUROS" | "DEVOLUCAO";
-  amount: number;
-  note?: string | null;
-  createdAt: string;
-}
-
-export interface InvestmentRecord {
-  id: string;
-  investorName: string;
-  amount: number;
-  monthlyRate: number;
-  startDate: string;
-  termMonths: number;
-  notes?: string | null;
-  returned: number;
-  interestPaid: number;
-  outstanding: number;
-  monthlyInterest: number;
-  movements: InvestmentMovement[];
+export default async function handler(req: any, res: any) {
+  const server = await bootstrap();
+  return server(req, res);
 }
