@@ -7,8 +7,11 @@ import {
   TransferRecord,
   BalanceAdjustmentRecord,
   SaleInvoiceRecord,
+  InvestmentRecord,
 } from "./types";
-import { OperatorTabs } from "./components/OperatorTabs";
+import { OperatorTabs, TabId } from "./components/OperatorTabs";
+import { ProdutosVenda } from "./components/ProdutosVenda";
+import { Investimentos } from "./components/Investimentos";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
 import { PointShiftManager } from "./components/PointShiftManager";
@@ -33,7 +36,7 @@ const fmtDate = (v?: string) => {
 };
 
 export default function App() {
-  const [activeOperator, setActiveOperator] = useState<Operator>("UNITEL");
+  const [activeOperator, setActiveOperator] = useState<TabId>("UNITEL");
   const [catalog] = useState<CatalogItem[]>(INITIAL_PRODUCTS);
 
   // Os dados vêm SEMPRE da base de dados, através do servidor.
@@ -47,6 +50,7 @@ export default function App() {
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
   const [adjustments, setAdjustments] = useState<BalanceAdjustmentRecord[]>([]);
   const [invoices, setInvoices] = useState<SaleInvoiceRecord[]>([]);
+  const [investments, setInvestments] = useState<InvestmentRecord[]>([]);
 
   // Sistema de Toasts Elegantes
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -70,13 +74,15 @@ export default function App() {
   // por isso o que se vê no ecrã é sempre o que está guardado.
   const loadAll = useCallback(async () => {
     try {
-      const [pts, wls, trs, adj, inv] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs] = await Promise.all([
         api<SalePointState[]>("/points"),
         api<WalletState[]>("/wallets"),
         api<TransferRecord[]>("/transfers"),
         api<BalanceAdjustmentRecord[]>("/points/adjustments"),
         api<SaleInvoiceRecord[]>("/invoices"),
+        api<InvestmentRecord[]>("/investments").catch(() => [] as InvestmentRecord[]),
       ]);
+      setInvestments(invs);
       setPoints(pts.map((p) => ({ ...p, currentCashBalance: Number(p.currentCashBalance) })));
       setWallets(wls.map((w) => ({ ...w, balance: Number(w.balance) })));
       setTransfers(trs.map((t) => ({ ...t, amount: Number(t.amount), createdAt: fmtDate(t.createdAt) })));
@@ -183,7 +189,43 @@ export default function App() {
   const [thermalData, setThermalData] = useState<InvoicePrintData | null>(null);
   const [shiftReport, setShiftReport] = useState<ShiftCloseReport | null>(null);
 
+  // Produtos avulsos (sem operadora). Têm fatura própria: não se misturam com recargas.
+  const handleAddProduct = (name: string, price: number, quantity: number) => {
+    if (cart.some((it) => it.operator !== "PRODUTOS")) {
+      showToast("Fatura de recargas aberta", "Termine ou esvazie a fatura atual antes de vender produtos.", "error");
+      return;
+    }
+    setCart((prev) => [
+      ...prev,
+      { id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, catalogId: "produto", operator: "PRODUTOS", name, category: "Produtos", price, recipient: "", quantity },
+    ]);
+  };
+
+  const handleCreateInvestment = async (d: { investorName: string; amount: number; monthlyRate: number; termMonths: number; startDate: string; notes: string }) => {
+    try {
+      await api("/investments", { body: d });
+      await loadAll();
+      showToast("Investimento Registado", `${d.investorName}: ${d.amount.toLocaleString("pt-AO")} Kz guardado.`, "success");
+    } catch (e) {
+      fail("Não foi possível registar o investimento", e);
+    }
+  };
+
+  const handleInvestmentMovement = async (id: string, type: "JUROS" | "DEVOLUCAO", amount: number, note: string) => {
+    try {
+      await api(`/investments/${id}/movements`, { body: { type, amount, note } });
+      await loadAll();
+      showToast("Pagamento Registado", `${type === "JUROS" ? "Juros" : "Devolução"}: ${amount.toLocaleString("pt-AO")} Kz.`, "success");
+    } catch (e) {
+      fail("Não foi possível registar o pagamento", e);
+    }
+  };
+
   const handleAddToCart = (product: CatalogItem, customPrice?: number) => {
+    if (cart.some((it) => it.operator === "PRODUTOS")) {
+      showToast("Fatura de produtos aberta", "Termine ou esvazie a fatura de produtos antes de adicionar recargas.", "error");
+      return;
+    }
     const finalPrice = customPrice !== undefined && customPrice > 0 ? customPrice : product.price;
 
     setCart((prev) => [
@@ -371,7 +413,7 @@ export default function App() {
   const handleCheckout = async () => {
     if (cart.length === 0 || saving) return;
 
-    const missingRecipient = cart.find((it) => !it.recipient.trim());
+    const missingRecipient = cart.find((it) => it.operator !== "PRODUTOS" && !it.recipient.trim());
     if (missingRecipient) {
       showToast(
         "Destinatário em Falta",
@@ -448,6 +490,17 @@ export default function App() {
   };
 
   const currentProducts = catalog.filter((p) => p.operator === activeOperator);
+
+  // Produtos já vendidos antes (únicos por nome+preço), para repetir com um toque
+  const previousProducts = (() => {
+    const seen = new Map<string, { name: string; price: number }>();
+    for (const inv of invoices) {
+      for (const it of inv.items ?? []) {
+        if (it.operator === "PRODUTOS") seen.set(`${it.productName}|${it.unitPrice}`, { name: it.productName, price: it.unitPrice });
+      }
+    }
+    return Array.from(seen.values()).slice(0, 12);
+  })();
 
   return (
     <main className="min-h-screen pb-12">
@@ -526,7 +579,7 @@ export default function App() {
               Catálogo de Recargas & Planos
             </h3>
             <span className="text-xs text-slate-500 font-medium">
-              Unitel • Africell • ZAP • DStv
+              Unitel • Africell • ZAP • DStv • Produtos
             </span>
           </div>
 
@@ -538,10 +591,14 @@ export default function App() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-8">
-            <ProductCatalog
-              products={currentProducts}
-              onAddToCart={handleAddToCart}
-            />
+            {activeOperator === "PRODUTOS" ? (
+              <ProdutosVenda previous={previousProducts} onAdd={handleAddProduct} />
+            ) : (
+              <ProductCatalog
+                products={currentProducts}
+                onAddToCart={handleAddToCart}
+              />
+            )}
           </div>
 
           <div className="lg:col-span-4 lg:sticky lg:top-20">
@@ -562,6 +619,16 @@ export default function App() {
             />
           </div>
         </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 pt-5">
+        <Investimentos
+          investments={investments}
+          wallets={wallets}
+          points={points}
+          onCreate={handleCreateInvestment}
+          onMovement={handleInvestmentMovement}
+        />
       </div>
 
       {thermalData && (
