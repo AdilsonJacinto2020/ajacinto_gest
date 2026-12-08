@@ -8,6 +8,7 @@ import { Shift, ShiftStatus } from '../entities/shift.entity';
 import { WalletType } from '../entities/wallet.entity';
 import { User, UserRole } from '../entities/user.entity';
 import { addCash } from '../cash.util';
+import { logMovement } from './products.service';
 
 const OPERATOR_WALLET: Record<string, WalletType> = {
   UNITEL: WalletType.MSELLER,
@@ -18,6 +19,7 @@ const OPERATOR_WALLET: Record<string, WalletType> = {
 
 /** Produtos avulsos (Apollo Butter, biscoitos, etc.): sem operadora, sem destinatário, sem carteira. */
 const PRODUCT_OP = 'PRODUTOS';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const r2 = (n: number) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -29,6 +31,8 @@ export interface CreateInvoiceInput {
   clientNif?: string;
   clientPhone?: string;
   notes?: string;
+  /** Só o administrador: autoriza vender com stock negativo */
+  allowNegativeStock?: boolean;
   paymentMethod: PaymentMethod;
   salePointId: string;
   operatorName: string;
@@ -36,8 +40,9 @@ export interface CreateInvoiceInput {
     operator: string;
     name: string;
     recipient?: string;
+    productId?: string;
     quantity: number;
-    price: number;
+    price?: number;
   }>;
 }
 
@@ -91,11 +96,17 @@ export class InvoicesService {
     const lines = data.items.map((it) => {
       const operator = String(it.operator || '').toUpperCase();
       const quantity = Number(it.quantity);
-      const price = r2(Number(it.price));
       const isProduct = operator === PRODUCT_OP;
       if (!isProduct && !OPERATOR_WALLET[operator]) throw new BadRequestException(`Operadora inválida: "${it.operator}".`);
+      if (isProduct) {
+        // Produtos vêm do cadastro (stock): nome e preço são resolvidos no servidor
+        if (!UUID_RE.test(String(it.productId ?? ''))) throw new BadRequestException('Escolha o produto na lista de produtos (cadastro).');
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) throw new BadRequestException('Quantidade inválida (1 a 1000).');
+        return { operator, productId: String(it.productId), name: '', recipient: '', quantity, price: Number(it.price) || 0, total: 0, unitCost: null as number | null };
+      }
+      const price = r2(Number(it.price));
       if (!String(it.name || '').trim()) throw new BadRequestException('Cada item precisa de uma descrição.');
-      if (!isProduct && !String(it.recipient || '').trim()) {
+      if (!String(it.recipient || '').trim()) {
         throw new BadRequestException(`Falta o número do telemóvel/cartão em "${it.name}".`);
       }
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
@@ -104,15 +115,13 @@ export class InvoicesService {
       if (!Number.isFinite(price) || price <= 0) {
         throw new BadRequestException(`Preço inválido em "${it.name}".`);
       }
-      return { operator, name: String(it.name).trim(), recipient: isProduct ? '' : String(it.recipient).trim(), quantity, price, total: r2(price * quantity) };
+      return { operator, productId: null as string | null, name: String(it.name).trim(), recipient: String(it.recipient).trim(), quantity, price, total: r2(price * quantity), unitCost: null as number | null };
     });
     // Uma fatura é só de produtos ou só de recargas/planos, nunca as duas coisas.
     const nProdutos = lines.filter((l) => l.operator === PRODUCT_OP).length;
     if (nProdutos > 0 && nProdutos < lines.length) {
       throw new BadRequestException('Uma fatura de produtos não pode misturar recargas/planos. Emita faturas separadas.');
     }
-    const subtotal = r2(lines.reduce((s, l) => s + l.total, 0));
-
     // Permissões do operador: saldo (recargas/planos) e/ou produtos (cantina)
     if (!isAdmin) {
       if (nProdutos > 0 && !user.canSellProducts) throw new ForbiddenException('A sua conta não pode vender produtos.');
@@ -123,6 +132,30 @@ export class InvoicesService {
     return this.dataSource.transaction(async (m) => {
       const salePoint = await m.findOne(SalePoint, { where: { id: data.salePointId } });
       if (!salePoint) throw new NotFoundException('Ponto de venda não encontrado.');
+
+      // Produtos do stock: preço, nome e baixa de stock (negativo só com autorização do administrador)
+      const allowNegative = isAdmin && data.allowNegativeStock === true;
+      const stockMoves: Array<{ productId: string; name: string; qty: number; after: number; cost: number }> = [];
+      for (const l of lines) {
+        if (!l.productId) continue;
+        const [p] = await m.query(`SELECT "id","name","salePrice","costPrice","isActive" FROM "products" WHERE "id" = $1 FOR UPDATE`, [l.productId]);
+        if (!p || !p.isActive) throw new BadRequestException('Produto não encontrado ou desactivado.');
+        l.name = p.name;
+        l.unitCost = Number(p.costPrice);
+        // Operador usa sempre o preço do cadastro; o administrador pode alterar o preço
+        l.price = isAdmin && l.price > 0 ? r2(l.price) : Number(p.salePrice);
+        l.total = r2(l.price * l.quantity);
+        const rows = await m.query(`UPDATE "products" SET "stock" = "stock" - $1, "updatedAt" = now() WHERE "id" = $2 RETURNING "stock"`, [l.quantity, l.productId]);
+        const after = Number((Array.isArray(rows[0]) ? rows[0][0] : rows[0]).stock);
+        if (after < 0 && !allowNegative) {
+          throw new BadRequestException({
+            code: 'STOCK_INSUFICIENTE',
+            message: `Stock insuficiente de "${p.name}": há ${after + l.quantity} e a venda pede ${l.quantity}.`,
+          });
+        }
+        stockMoves.push({ productId: l.productId, name: p.name, qty: l.quantity, after, cost: Number(p.costPrice) });
+      }
+      const subtotal = r2(lines.reduce((s, l) => s + l.total, 0));
 
       // Abate nas carteiras (uma instrução SQL por carteira). Nunca fica abaixo de zero.
       const porCarteira = new Map<WalletType, number>();
@@ -156,6 +189,8 @@ export class InvoicesService {
         it.operator = l.operator;
         it.productName = l.name;
         it.recipient = l.recipient;
+        it.productId = l.productId;
+        it.unitCost = l.unitCost;
         it.quantity = l.quantity;
         it.unitPrice = l.price;
         it.totalPrice = l.total;
@@ -180,6 +215,10 @@ export class InvoicesService {
         items,
       } as Partial<Invoice>);
       const saved = await m.save(Invoice, invoice);
+
+      for (const mv of stockMoves) {
+        await logMovement(m, { id: mv.productId, name: mv.name }, 'VENDA', -mv.qty, mv.after, { invoiceId: saved.id, userName: user.name, note: mv.after < 0 ? 'Stock negativo autorizado pelo administrador' : null });
+      }
 
       // Dinheiro físico entra no caixa do ponto (soma atómica)
       if (paymentMethod === PaymentMethod.CASH) {
@@ -217,6 +256,12 @@ export class InvoicesService {
       if (inv.paymentMethod === PaymentMethod.CASH && inv.salePoint) {
         const [row] = await m.query(`SELECT "shiftId" FROM "invoices" WHERE "id" = $1`, [id]);
         await addCash(m, inv.salePoint.id, -Number(inv.total), row?.shiftId);
+      }
+      for (const it of inv.items) {
+        if (!it.productId) continue;
+        const rows = await m.query(`UPDATE "products" SET "stock" = "stock" + $1, "updatedAt" = now() WHERE "id" = $2 RETURNING "name", "stock"`, [it.quantity, it.productId]);
+        const row = Array.isArray(rows[0]) ? rows[0][0] : rows[0];
+        if (row) await logMovement(m, { id: it.productId, name: row.name }, 'ANULACAO', it.quantity, row.stock, { invoiceId: id, userName: by ?? null, note: `Anulação da fatura ${inv.invoiceNumber}` });
       }
       await m.query(
         `UPDATE "invoices" SET "status" = 'ANULADA', "voidedAt" = now(), "voidReason" = $1, "updatedAt" = now() WHERE "id" = $2`,
