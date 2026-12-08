@@ -7,6 +7,7 @@ export interface CartItem {
   price: number;
   recipient: string;
   quantity: number;
+  productId?: string;
 }
 
 export interface SalePointState {
@@ -139,4 +140,61 @@ export interface MyShift {
   openedAt: string;
   openingCash: number;
   cashBalance: number | null;
+}
+
+export interface ProductRecord {
+  id: string;
+  name: string;
+  code?: string | null;
+  category?: string | null;
+  salePrice: number;
+  stock: number;
+  isActive: boolean;
+  costPrice?: number; // só o administrador recebe
+  minStock?: number; // só o administrador recebe
+}
+
+export interface ProductsSummary {
+  stockValueCost: number;
+  stockValueSale: number;
+  negativeCount: number;
+  lowCount: number;
+  revenue30d: number;
+  profit30d: number;
+}
+
+export interface StockMovementRecord {
+  id: string;
+  productId: string;
+  productName: string;
+  type: "ENTRADA" | "VENDA" | "ANULACAO" | "AJUSTE" | "INVENTARIO";
+  quantity: number;
+  stockAfter: number;
+  unitCost: number | null;
+  supplier?: string | null;
+  note?: string | null;
+  userName?: string | null;
+  createdAt: string;
+}
+
+export interface InventoryStatus {
+  due: boolean;
+  overdue: boolean;
+  isFriday: boolean;
+  lastCountAt: string | null;
+  lastCountBy: string | null;
+  activeProducts: number;
+}
+
+export interface InventoryResult {
+  id: string;
+  createdAt: string;
+  userName: string;
+  totalDifference: number;
+  valueDifference: number;
+  lines: Array<{ productId: string; productName: string; expected: number; counted: number; difference: number }>;
+}
+
+export interface InventoryRecord extends InventoryResult {
+  notes?: string | null;
 }
