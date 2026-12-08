@@ -18,6 +18,14 @@ export class InvoiceItem {
   @Column()
   recipient: string; // Telemóvel ou Nº de Cartão ZAP/DStv
 
+  /** Produto do stock (só nas vendas de produtos) */
+  @Column({ type: 'uuid', nullable: true })
+  productId: string | null;
+
+  /** Preço de compra no momento da venda (para o lucro) */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  unitCost: number | null;
+
   @Column({ type: 'int', default: 1 })
   quantity: number;
 
