@@ -6,7 +6,9 @@ export const API_BASE = (
   configured || (isLocal ? "http://localhost:4000" : "https://ajacinto-gest.vercel.app")
 ).replace(/\/+$/, "");
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  code?: string;
+}
 
 // Sessão (login). O token fica guardado só para não ter de entrar de cada vez que abre a página.
 const TOKEN_KEY = "ajg_token";
@@ -77,7 +79,9 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
 
   if (!res.ok) {
     const m = data?.message;
-    throw new ApiError(Array.isArray(m) ? m.join(" ") : m || `O servidor recusou o pedido (erro ${res.status}).`);
+    const err = new ApiError(Array.isArray(m) ? m.join(" ") : m || `O servidor recusou o pedido (erro ${res.status}).`);
+    if (typeof data?.code === "string") err.code = data.code;
+    throw err;
   }
   return data as T;
 }

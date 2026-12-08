@@ -10,6 +10,12 @@ import {
   InvestmentRecord,
   AuthUser,
   MyShift,
+  ProductRecord,
+  ProductsSummary,
+  StockMovementRecord,
+  InventoryStatus,
+  InventoryResult,
+  InventoryRecord,
 } from "./types";
 import { OperatorTabs, TabId } from "./components/OperatorTabs";
 import { ProdutosVenda } from "./components/ProdutosVenda";
@@ -18,6 +24,8 @@ import { DefinicoesFatura } from "./components/DefinicoesFatura";
 import { Login } from "./components/Login";
 import { Operadores } from "./components/Operadores";
 import { PainelOperador } from "./components/PainelOperador";
+import { Estoque } from "./components/Estoque";
+import { Inventario } from "./components/Inventario";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
 import { PointShiftManager } from "./components/PointShiftManager";
@@ -28,7 +36,7 @@ import { ShiftCloseReport } from "./types";
 import { generateInvoicePDF, InvoicePrintData } from "./utils/pdfGenerator";
 import { Smartphone } from "lucide-react";
 
-import { api, API_BASE, getToken, setToken } from "./api";
+import { api, API_BASE, ApiError, getToken, setToken } from "./api";
 const PM_LABEL: Record<string, string> = {
   CASH: "Dinheiro",
   TPA: "Multicaixa",
@@ -84,6 +92,12 @@ export default function App() {
   const [authInfo, setAuthInfo] = useState<{ needsSetup: boolean; setupKeyRequired: boolean }>({ needsSetup: false, setupKeyRequired: false });
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [myShift, setMyShift] = useState<MyShift | null>(null);
+  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [productsSummary, setProductsSummary] = useState<ProductsSummary | null>(null);
+  const [inventories, setInventories] = useState<InventoryRecord[]>([]);
+  const [inventoryStatus, setInventoryStatus] = useState<InventoryStatus | null>(null);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [whatsapp, setWhatsapp] = useState("");
 
   const checkAuth = useCallback(async () => {
     try {
@@ -149,17 +163,26 @@ export default function App() {
     if (!me) return;
     const admin = me.role === "ADMIN";
     try {
-      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus] = await Promise.all([
         api<SalePointState[]>("/points"),
         admin ? api<WalletState[]>("/wallets") : Promise.resolve([] as WalletState[]),
         admin ? api<TransferRecord[]>("/transfers") : Promise.resolve([] as TransferRecord[]),
         admin ? api<BalanceAdjustmentRecord[]>("/points/adjustments") : Promise.resolve([] as BalanceAdjustmentRecord[]),
         api<SaleInvoiceRecord[]>("/invoices"),
         admin ? api<InvestmentRecord[]>("/investments").catch(() => [] as InvestmentRecord[]) : Promise.resolve([] as InvestmentRecord[]),
-        api<{ invoiceFooter: string }>("/settings").catch(() => ({ invoiceFooter: "" })),
+        api<{ invoiceFooter: string; whatsappNumber?: string }>("/settings").catch(() => ({ invoiceFooter: "", whatsappNumber: "" })),
         admin ? api<AuthUser[]>("/users").catch(() => [] as AuthUser[]) : Promise.resolve([] as AuthUser[]),
         admin ? Promise.resolve({ shift: null }) : api<{ shift: MyShift | null }>("/points/my-shift"),
+        api<ProductRecord[]>("/products").catch(() => [] as ProductRecord[]),
+        admin ? api<ProductsSummary>("/products/summary").catch(() => null) : Promise.resolve(null),
+        admin ? api<InventoryRecord[]>("/inventory").catch(() => [] as InventoryRecord[]) : Promise.resolve([] as InventoryRecord[]),
+        api<InventoryStatus>("/inventory/status").catch(() => null),
       ]);
+      setProducts(prods);
+      setProductsSummary(psum);
+      setInventories(invList);
+      setInventoryStatus(invStatus);
+      setWhatsapp(cfg.whatsappNumber || "");
       setInvestments(invs);
       setInvoiceFooter(cfg.invoiceFooter || "");
       setUsers(usrs);
@@ -283,16 +306,71 @@ export default function App() {
   const [thermalData, setThermalData] = useState<InvoicePrintData | null>(null);
   const [shiftReport, setShiftReport] = useState<ShiftCloseReport | null>(null);
 
-  // Produtos avulsos (sem operadora). Têm fatura própria: não se misturam com recargas.
-  const handleAddProduct = (name: string, price: number, quantity: number) => {
+  // Produtos do stock (cantina): vêm do cadastro, sem operadora nem destinatário.
+  // Têm fatura própria: não se misturam com recargas.
+  const handleAddProduct = (product: ProductRecord) => {
     if (cart.some((it) => it.operator !== "PRODUTOS")) {
       showToast("Fatura de recargas aberta", "Termine ou esvazie a fatura atual antes de vender produtos.", "error");
       return;
     }
-    setCart((prev) => [
-      ...prev,
-      { id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, catalogId: "produto", operator: "PRODUTOS", name, category: "Produtos", price, recipient: "", quantity },
-    ]);
+    setCart((prev) => {
+      const existing = prev.find((it) => it.productId === product.id);
+      if (existing) return prev.map((it) => (it.id === existing.id ? { ...it, quantity: it.quantity + 1 } : it));
+      return [
+        ...prev,
+        { id: `prod-${product.id}`, catalogId: "produto", operator: "PRODUTOS", name: product.name, category: "Produtos", price: product.salePrice, recipient: "", quantity: 1, productId: product.id },
+      ];
+    });
+  };
+
+  const handleCreateProduct = async (d: any) => {
+    try {
+      await api("/products", { body: d });
+      await loadAll();
+      showToast("Produto criado", `${d.name} já pode ser vendido.`, "success");
+    } catch (e) {
+      fail("Não foi possível criar o produto", e);
+    }
+  };
+  const handleUpdateProduct = async (id: string, d: any) => {
+    try {
+      await api(`/products/${id}/update`, { body: d });
+      await loadAll();
+      showToast("Produto atualizado", "Alterações guardadas.", "success");
+    } catch (e) {
+      fail("Não foi possível atualizar o produto", e);
+    }
+  };
+  const handleProductEntry = async (id: string, d: any) => {
+    try {
+      await api(`/products/${id}/entry`, { body: d });
+      await loadAll();
+      showToast("Entrada registada", `+${d.quantity} unidades no stock.`, "success");
+    } catch (e) {
+      fail("Não foi possível registar a entrada", e);
+    }
+  };
+  const handleAdjustStock = async (id: string, newStock: number, reason: string) => {
+    try {
+      await api(`/products/${id}/adjust`, { body: { newStock, reason } });
+      await loadAll();
+      showToast("Stock corrigido", `Novo stock: ${newStock}.`, "success");
+    } catch (e) {
+      fail("Não foi possível corrigir o stock", e);
+    }
+  };
+  const loadMovements = (id: string) => api<StockMovementRecord[]>(`/products/movements?productId=${id}`);
+
+  const handleInventory = async (lines: Array<{ productId: string; counted: number }>, notes: string): Promise<InventoryResult | null> => {
+    try {
+      const r = await api<InventoryResult>("/inventory", { body: { lines, notes } });
+      await loadAll();
+      showToast("Inventário guardado", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference} unidades.`, r.totalDifference === 0 ? "success" : "info");
+      return r;
+    } catch (e) {
+      fail("Não foi possível guardar o inventário", e);
+      return null;
+    }
   };
 
   const handleCreateInvestment = async (d: { investorName: string; amount: number; monthlyRate: number; termMonths: number; startDate: string; notes: string }) => {
@@ -335,11 +413,11 @@ export default function App() {
     }
   };
 
-  const handleSaveFooter = async (text: string) => {
+  const handleSaveFooter = async (text: string, wa: string) => {
     try {
-      await api("/settings", { body: { invoiceFooter: text } });
+      await api("/settings", { body: { invoiceFooter: text, whatsappNumber: wa } });
       await loadAll();
-      showToast("Texto Guardado", "Vai aparecer nas próximas faturas.", "success");
+      showToast("Definições guardadas", "O texto vai aparecer nas próximas faturas.", "success");
     } catch (e) {
       fail("Não foi possível guardar o texto", e);
     }
@@ -572,8 +650,7 @@ export default function App() {
     setSaving(true);
     try {
       // A fatura só existe depois de o servidor a gravar. O número vem da base de dados.
-      const saved = await api<any>("/invoices", {
-        body: {
+      const invoiceBody = {
           clientName: clientName.trim() || "Consumidor Final",
           clientNif: clientNif.trim() || undefined,
           clientPhone: clientPhone.trim() || undefined,
@@ -587,9 +664,20 @@ export default function App() {
             recipient: it.recipient.trim(),
             quantity: it.quantity,
             price: it.price,
+            productId: it.productId,
           })),
-        },
-      });
+      };
+      let saved: any;
+      try {
+        saved = await api<any>("/invoices", { body: invoiceBody });
+      } catch (e) {
+        // Stock insuficiente: só o administrador pode autorizar a venda (o stock fica negativo e avisa)
+        if (e instanceof ApiError && e.code === "STOCK_INSUFICIENTE" && isAdmin && window.confirm(`${e.message}\n\nVender mesmo assim? O stock fica NEGATIVO e fica registado.`)) {
+          saved = await api<any>("/invoices", { body: { ...invoiceBody, allowNegativeStock: true } });
+        } else {
+          throw e;
+        }
+      }
 
       const printData: InvoicePrintData = {
         invoiceNumber: saved.invoiceNumber,
@@ -669,16 +757,7 @@ export default function App() {
 
   const currentProducts = catalog.filter((p) => p.operator === activeOperator);
 
-  // Produtos já vendidos antes (únicos por nome+preço), para repetir com um toque
-  const previousProducts = (() => {
-    const seen = new Map<string, { name: string; price: number }>();
-    for (const inv of invoices) {
-      for (const it of inv.items ?? []) {
-        if (it.operator === "PRODUTOS") seen.set(`${it.productName}|${it.unitPrice}`, { name: it.productName, price: it.unitPrice });
-      }
-    }
-    return Array.from(seen.values()).slice(0, 12);
-  })();
+
 
   return (
     <main className="min-h-screen pb-12">
@@ -728,6 +807,17 @@ export default function App() {
               Tentar de novo
             </button>
           </div>
+        )}
+
+        {(isAdmin || me.canSellProducts) && products.length > 0 && (
+          <Inventario
+            status={inventoryStatus}
+            products={products}
+            whatsapp={whatsapp}
+            open={inventoryOpen}
+            onToggle={() => setInventoryOpen((v) => !v)}
+            onSubmit={handleInventory}
+          />
         )}
 
         {!isAdmin ? (
@@ -795,7 +885,7 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-8">
             {activeOperator === "PRODUTOS" ? (
-              <ProdutosVenda previous={previousProducts} onAdd={handleAddProduct} />
+              <ProdutosVenda products={products} isAdmin={isAdmin} onAdd={handleAddProduct} />
             ) : (
               <ProductCatalog
                 products={currentProducts}
@@ -829,7 +919,17 @@ export default function App() {
       {isAdmin && (
       <div className="max-w-7xl mx-auto px-4 pt-5 space-y-3">
         <Operadores users={users} points={points} onCreate={handleCreateUser} onUpdate={handleUpdateUser} />
-        <DefinicoesFatura footer={invoiceFooter} onSave={handleSaveFooter} />
+        <Estoque
+          products={products}
+          summary={productsSummary}
+          inventories={inventories}
+          onCreate={handleCreateProduct}
+          onUpdate={handleUpdateProduct}
+          onEntry={handleProductEntry}
+          onAdjust={handleAdjustStock}
+          loadMovements={loadMovements}
+        />
+        <DefinicoesFatura footer={invoiceFooter} whatsapp={whatsapp} onSave={handleSaveFooter} />
         <Investimentos
           investments={investments}
           wallets={wallets}
