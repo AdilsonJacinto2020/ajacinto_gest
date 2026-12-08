@@ -14,6 +14,7 @@ import { BalanceAdjustment } from './entities/balance-adjustment.entity';
 import { DocumentSequence } from './entities/document-sequence.entity';
 import { Investment, InvestmentMovement } from './entities/investment.entity';
 import { AppSetting } from './entities/app-setting.entity';
+import { Product, StockMovement, InventoryCount, InventoryLine } from './entities/product.entity';
 
 import { PointsController } from './controllers/points.controller';
 import { InvoicesController } from './controllers/invoices.controller';
@@ -23,6 +24,10 @@ import { AdminController } from './controllers/admin.controller';
 import { InvestmentsController } from './controllers/investments.controller';
 import { SettingsController } from './controllers/settings.controller';
 import { AuthController } from './controllers/auth.controller';
+import { ProductsController } from './controllers/products.controller';
+import { InventoryController } from './controllers/inventory.controller';
+import { ProductsService } from './services/products.service';
+import { InventoryService } from './services/inventory.service';
 import { UsersController } from './controllers/users.controller';
 import { AuthGuard } from './auth/auth.guard';
 import { UsersService } from './services/users.service';
@@ -66,6 +71,10 @@ import { InvestmentsService } from './services/investments.service';
       Investment,
       InvestmentMovement,
       AppSetting,
+      Product,
+      StockMovement,
+      InventoryCount,
+      InventoryLine,
     ]),
   ],
   controllers: [
@@ -78,6 +87,8 @@ import { InvestmentsService } from './services/investments.service';
     SettingsController,
     AuthController,
     UsersController,
+    ProductsController,
+    InventoryController,
   ],
   providers: [
     PointsService,
@@ -86,6 +97,8 @@ import { InvestmentsService } from './services/investments.service';
     WalletsService,
     InvestmentsService,
     UsersService,
+    ProductsService,
+    InventoryService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
 })
