@@ -8,6 +8,7 @@ export interface CartItem {
   recipient: string;
   quantity: number;
   productId?: string;
+  unit?: string; // UN, KG, LT, CX, SC
 }
 
 export interface SalePointState {
@@ -93,6 +94,7 @@ export interface SaleInvoiceRecord {
     productName: string;
     recipient: string;
     quantity: number;
+    unit?: string | null;
     unitPrice: number;
     totalPrice: number;
   }>;
@@ -148,26 +150,50 @@ export interface ProductRecord {
   code?: string | null;
   category?: string | null;
   salePrice: number;
+  unit: string; // UN, KG, LT, CX, SC
   stock: number;
   isActive: boolean;
-  costPrice?: number; // só o administrador recebe
+  costPrice?: number; // custo MÉDIO (só o administrador recebe)
+  lastCost?: number | null;
   minStock?: number; // só o administrador recebe
+  createdAt?: string;
+}
+
+export interface ProductInsight {
+  productId: string;
+  avgDaysToSell: number | null;
+  soldLots: number;
+  dailyRate: number;
+  daysOfStock: number | null;
+  lastSaleAt: string | null;
+  stalled: boolean;
+  idleDays: number;
+  nextExpiry: string | null;
+  daysToExpiry: number | null;
+  expiring: boolean;
 }
 
 export interface ProductsSummary {
   stockValueCost: number;
   stockValueSale: number;
+  expectedProfit: number;
   negativeCount: number;
   lowCount: number;
+  belowCostCount: number;
+  lowMarginCount: number;
+  expiringCount: number;
+  stalledCount: number;
   revenue30d: number;
   profit30d: number;
+  loss30d: number;
+  netProfit30d: number;
 }
 
 export interface StockMovementRecord {
   id: string;
   productId: string;
   productName: string;
-  type: "ENTRADA" | "VENDA" | "ANULACAO" | "AJUSTE" | "INVENTARIO";
+  type: "ENTRADA" | "VENDA" | "ANULACAO" | "PERDA" | "AJUSTE" | "INVENTARIO";
   quantity: number;
   stockAfter: number;
   unitCost: number | null;
