@@ -63,7 +63,7 @@ export class AdminController {
       await queryRunner.query('DELETE FROM invoice_items');
       await queryRunner.query('DELETE FROM invoices');
 
-      // 2. Numeração: recomeça em FR AAAA/0001 (só acontece neste pedido explícito)
+      // 2. Numeração: recomeça em FR AAAA-MM-DD/0001 (só acontece neste pedido explícito)
       await queryRunner.query('DELETE FROM document_sequences');
 
       // 3. Despesas, transferências, turnos
