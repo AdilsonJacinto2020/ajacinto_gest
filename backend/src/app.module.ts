@@ -14,7 +14,8 @@ import { BalanceAdjustment } from './entities/balance-adjustment.entity';
 import { DocumentSequence } from './entities/document-sequence.entity';
 import { Investment, InvestmentMovement } from './entities/investment.entity';
 import { AppSetting } from './entities/app-setting.entity';
-import { Product, StockMovement, InventoryCount, InventoryLine } from './entities/product.entity';
+import { runPreSyncMigrations } from './migrate';
+import { Product, ProductLot, StockMovement, InventoryCount, InventoryLine } from './entities/product.entity';
 
 import { PointsController } from './controllers/points.controller';
 import { InvoicesController } from './controllers/invoices.controller';
@@ -41,21 +42,26 @@ import { InvestmentsService } from './services/investments.service';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      url:
-        process.env.DATABASE_URL ||
-        'postgres://postgres:postgres@localhost:5432/adijacinto_db',
-      autoLoadEntities: true,
-      // Cria/ajusta as tabelas sozinho. Quando o sistema estiver estável, defina DB_SYNC=false
-      // no servidor para impedir qualquer alteração automática da estrutura.
-      synchronize: process.env.DB_SYNC !== 'false',
-      extra: { max: Number(process.env.DB_POOL_MAX) || 3 }, // poucas ligações por instância (serverless)
-      ssl:
-        process.env.DATABASE_URL?.includes('neon.tech') ||
-        process.env.DATABASE_URL?.includes('supabase')
-          ? { rejectUnauthorized: false }
-          : false,
+    TypeOrmModule.forRootAsync({
+      useFactory: async () => {
+        const url = process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/adijacinto_db';
+        const ssl =
+          process.env.DATABASE_URL?.includes('neon.tech') || process.env.DATABASE_URL?.includes('supabase')
+            ? { rejectUnauthorized: false }
+            : false;
+        // Converte colunas inteiras em decimais SEM perder dados (antes do TypeORM acertar as tabelas)
+        await runPreSyncMigrations(url, ssl);
+        return {
+          type: 'postgres' as const,
+          url,
+          autoLoadEntities: true,
+          // Cria/ajusta as tabelas sozinho. Quando o sistema estiver estável, defina DB_SYNC=false
+          // no servidor para impedir qualquer alteração automática da estrutura.
+          synchronize: process.env.DB_SYNC !== 'false',
+          extra: { max: Number(process.env.DB_POOL_MAX) || 3 }, // poucas ligações por instância (serverless)
+          ssl,
+        };
+      },
     }),
     TypeOrmModule.forFeature([
       SalePoint,
@@ -72,6 +78,7 @@ import { InvestmentsService } from './services/investments.service';
       InvestmentMovement,
       AppSetting,
       Product,
+      ProductLot,
       StockMovement,
       InventoryCount,
       InventoryLine,
