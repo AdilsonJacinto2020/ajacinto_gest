@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ClipboardCheck, ChevronDown, ChevronUp, MessageCircle } from "lucide-react";
 import { InventoryResult, InventoryStatus, ProductRecord } from "../types";
+import { UNIT_SHORT } from "../utils/units";
 
 interface Props {
   status: InventoryStatus | null;
@@ -42,7 +43,7 @@ export const Inventario: React.FC<Props> = ({ status, products, whatsapp, open, 
     if (busy || !allFilled) return;
     setBusy(true);
     try {
-      const r = await onSubmit(active.map((p) => ({ productId: p.id, counted: Number(counts[p.id]) })), notes);
+      const r = await onSubmit(active.map((p) => ({ productId: p.id, counted: Number(String(counts[p.id]).replace(",", ".")) })), notes);
       if (r) {
         setResult(r);
         setCounts({});
@@ -105,12 +106,12 @@ export const Inventario: React.FC<Props> = ({ status, products, whatsapp, open, 
             <form onSubmit={submit} className="space-y-2">
               {active.map((p) => (
                 <div key={p.id} className="flex items-center justify-between gap-2">
-                  <span className="text-sm text-slate-800">{p.name}</span>
+                  <span className="text-sm text-slate-800">{p.name} <span className="text-[10px] font-bold text-slate-500">({(UNIT_SHORT[p.unit] ?? "un")})</span></span>
                   <input
                     type="number"
                     min="0"
-                    step="1"
-                    inputMode="numeric"
+                    step="0.001"
+                    inputMode="decimal"
                     placeholder="Contado"
                     value={counts[p.id] ?? ""}
                     onChange={(e) => setCounts((c) => ({ ...c, [p.id]: e.target.value }))}

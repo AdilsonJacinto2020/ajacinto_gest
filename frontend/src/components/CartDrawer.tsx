@@ -1,6 +1,7 @@
 import React from "react";
 import { CartItem } from "../types";
 import { Trash2, Plus, Minus, ReceiptText, Phone, CreditCard } from "lucide-react";
+import { isDecimalUnit, UNIT_SHORT } from "../utils/units";
 
 interface CartDrawerProps {
   cart: CartItem[];
@@ -11,6 +12,7 @@ interface CartDrawerProps {
   notes: string;
   onNotesChange: (val: string) => void;
   onUpdateQuantity: (id: string, delta: number) => void;
+  onSetQuantity: (id: string, q: number) => void;
   onUpdateRecipient: (id: string, recipient: string) => void;
   onRemoveItem: (id: string) => void;
   onClientNameChange: (val: string) => void;
@@ -29,6 +31,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   notes,
   onNotesChange,
   onUpdateQuantity,
+  onSetQuantity,
   onUpdateRecipient,
   onRemoveItem,
   onClientNameChange,
@@ -101,6 +104,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   )}
 
                   <div className="flex justify-between items-center pt-1">
+                    {isDecimalUnit(item.unit) ? (
+                      <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200">
+                        <input
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          inputMode="decimal"
+                          defaultValue={item.quantity}
+                          onChange={(e) => onSetQuantity(item.id, Number(e.target.value))}
+                          className="w-16 text-xs font-bold text-right outline-none bg-transparent"
+                        />
+                        <span className="text-xs font-bold text-slate-600">{UNIT_SHORT[item.unit || "KG"]}</span>
+                      </div>
+                    ) : (
                     <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-lg border border-slate-200">
                       <button
                         onClick={() => onUpdateQuantity(item.id, -1)}
@@ -108,7 +125,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       >
                         <Minus size={12} />
                       </button>
-                      <span className="text-xs font-bold w-4 text-center">{item.quantity}</span>
+                      <span className="text-xs font-bold min-w-4 text-center">{item.quantity}</span>
                       <button
                         onClick={() => onUpdateQuantity(item.id, 1)}
                         className="text-slate-500 hover:text-slate-900"
@@ -116,9 +133,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <Plus size={12} />
                       </button>
                     </div>
+                    )}
 
                     <span className="font-bold text-xs text-slate-900">
-                      {(item.price * item.quantity).toLocaleString("pt-AO")} Kz
+                      {(Math.round(item.price * item.quantity * 100) / 100).toLocaleString("pt-AO")} Kz
                     </span>
                   </div>
                 </div>

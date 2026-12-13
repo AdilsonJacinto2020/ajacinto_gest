@@ -1,18 +1,27 @@
 import React, { useState } from "react";
 import { ShoppingBag, Plus } from "lucide-react";
 import { ProductRecord } from "../types";
+import { fmtQty, isDecimalUnit, UNIT_SHORT } from "../utils/units";
 
 interface Props {
   products: ProductRecord[];
   isAdmin: boolean;
-  onAdd: (product: ProductRecord) => void;
+  onAdd: (product: ProductRecord, qty?: number) => void;
 }
 
 const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 
 export const ProdutosVenda: React.FC<Props> = ({ products, isAdmin, onAdd }) => {
   const [q, setQ] = useState("");
+  const [weights, setWeights] = useState<Record<string, string>>({});
   const list = products.filter((p) => p.isActive && p.name.toLowerCase().includes(q.trim().toLowerCase()));
+
+  const addWeighed = (p: ProductRecord) => {
+    const w = Number(String(weights[p.id] ?? "").replace(",", "."));
+    if (!(w > 0)) return;
+    onAdd(p, Math.round(w * 1000) / 1000);
+    setWeights((s) => ({ ...s, [p.id]: "" }));
+  };
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -37,22 +46,48 @@ export const ProdutosVenda: React.FC<Props> = ({ products, isAdmin, onAdd }) => 
             {list.map((p) => {
               const out = p.stock <= 0;
               const low = !out && isAdmin && (p.minStock ?? 0) > 0 && p.stock <= (p.minStock ?? 0);
-              return (
+              const weighed = isDecimalUnit(p.unit);
+              const info = (
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">
+                    {p.name}{" "}
+                    <span className={`align-middle text-[10px] font-black rounded px-1.5 py-0.5 ${weighed ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700"}`}>
+                      {(UNIT_SHORT[p.unit] ?? "un").toUpperCase()}
+                    </span>
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    {kz(p.salePrice)}/{UNIT_SHORT[p.unit] ?? "un"} ·{" "}
+                    <span className={out ? "text-rose-600 font-bold" : low ? "text-amber-600 font-bold" : ""}>stock {fmtQty(p.stock, p.unit)}</span>
+                  </span>
+                </span>
+              );
+              return weighed ? (
+                <div key={p.id} className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+                  {info}
+                  <span className="shrink-0 flex items-center gap-1">
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      inputMode="decimal"
+                      placeholder={UNIT_SHORT[p.unit]}
+                      value={weights[p.id] ?? ""}
+                      onChange={(e) => setWeights((s) => ({ ...s, [p.id]: e.target.value }))}
+                      className="w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-sm text-right bg-white"
+                    />
+                    <button type="button" aria-label={`Adicionar ${p.name}`} onClick={() => addWeighed(p)} className="bg-slate-900 text-white rounded-lg p-1.5 active:scale-95">
+                      <Plus size={14} />
+                    </button>
+                  </span>
+                </div>
+              ) : (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => onAdd(p)}
                   className="flex items-center justify-between gap-2 text-left bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-3 py-2.5 active:scale-[0.98] transition-all"
                 >
-                  <span>
-                    <span className="block text-sm font-semibold text-slate-900">{p.name}</span>
-                    <span className="block text-[11px] text-slate-500">
-                      {kz(p.salePrice)} ·{" "}
-                      <span className={out ? "text-rose-600 font-bold" : low ? "text-amber-600 font-bold" : ""}>
-                        stock {p.stock}
-                      </span>
-                    </span>
-                  </span>
+                  {info}
                   <span className="shrink-0 bg-slate-900 text-white rounded-lg p-1.5">
                     <Plus size={14} />
                   </span>

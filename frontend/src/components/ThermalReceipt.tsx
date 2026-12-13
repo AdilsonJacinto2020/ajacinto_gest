@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { fmtQty } from "../utils/units";
 import { COMPANY_INFO } from "../constants/catalog";
 import {
   InvoicePrintData,
@@ -108,7 +109,7 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
                 <div class="font-bold">${item.operator === "PRODUTOS" ? "" : `[${item.operator}] `}${item.productName}</div>
                 ${item.operator === "PRODUTOS" ? "" : `<div style="color: #444;">Dest: ${item.recipient}</div>`}
                 <div class="space-between">
-                  <span>${item.quantity} x ${item.unitPrice.toLocaleString("pt-AO")} Kz</span>
+                  <span>${fmtQty(item.quantity, item.unit)} x ${item.unitPrice.toLocaleString("pt-AO")} Kz</span>
                   <span class="font-bold">${item.totalPrice.toLocaleString("pt-AO")} Kz</span>
                 </div>
               </div>`
@@ -303,7 +304,7 @@ ${data.notes ? `<div style="margin-top: 6px; font-size: 9px;"><strong>Obs:</stro
                   )}
                   <div className="flex justify-between text-slate-700">
                     <span>
-                      {item.quantity} x {item.unitPrice.toLocaleString("pt-AO")} Kz
+                      {fmtQty(item.quantity, item.unit)} x {item.unitPrice.toLocaleString("pt-AO")} Kz
                     </span>
                     <span className="font-bold">
                       {item.totalPrice.toLocaleString("pt-AO")} Kz

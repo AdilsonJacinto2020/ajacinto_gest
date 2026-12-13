@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Package, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
-import { InventoryRecord, ProductRecord, ProductsSummary, StockMovementRecord } from "../types";
+import { InventoryRecord, ProductInsight, ProductRecord, ProductsSummary, StockMovementRecord } from "../types";
+import { UNIT_LABEL, UNIT_SHORT, fmtQty, isDecimalUnit } from "../utils/units";
 
 interface Props {
   products: ProductRecord[];
@@ -10,18 +11,60 @@ interface Props {
   onUpdate: (id: string, d: any) => Promise<void>;
   onEntry: (id: string, d: any) => Promise<void>;
   onAdjust: (id: string, newStock: number, reason: string) => Promise<void>;
+  onLoss: (id: string, d: any) => Promise<void>;
+  insights: ProductInsight[];
   loadMovements: (id: string) => Promise<StockMovementRecord[]>;
 }
 
 const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const inp = "border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white w-full";
-const MV: Record<string, string> = { ENTRADA: "Entrada", VENDA: "Venda", ANULACAO: "Anulação", AJUSTE: "Ajuste", INVENTARIO: "Inventário" };
+const MV: Record<string, string> = { ENTRADA: "Entrada", VENDA: "Venda", ANULACAO: "Anulação", PERDA: "Perda", AJUSTE: "Ajuste", INVENTARIO: "Inventário" };
+const MIN_MARGIN = 15; // abaixo disto (em %) avisa a vermelho
+const UNIT_ORDER = ["UN", "KG", "LT", "CX", "SC"];
+const LOSS_KINDS: Array<[string, string]> = [["VALIDADE", "Fora de validade"], ["ESTRAGADO", "Estragado"], ["ROUBO", "Roubo / extravio"], ["OUTRO", "Outro"]];
 
-export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCreate, onUpdate, onEntry, onAdjust, loadMovements }) => {
+/** Lucro por unidade, margem sobre a venda e quanto se ganha a mais sobre o custo. */
+const calcProfit = (cost: number, sale: number) => {
+  const profit = sale - cost;
+  return { profit, margin: sale > 0 ? (profit / sale) * 100 : 0, markup: cost > 0 ? (profit / cost) * 100 : null as number | null };
+};
+
+const ProfitBox: React.FC<{ cost: number; sale: number; unit: string; stock?: number }> = ({ cost, sale, unit, stock }) => {
+  const { profit, margin, markup } = calcProfit(cost, sale);
+  const bad = profit < 0;
+  const low = !bad && cost > 0 && margin < MIN_MARGIN;
+  const u = UNIT_SHORT[unit] ?? "un";
+  return (
+    <div className={`rounded-xl border p-2.5 ${bad ? "bg-rose-50 border-rose-300" : low ? "bg-amber-50 border-amber-300" : "bg-emerald-50 border-emerald-200"}`}>
+      <div className="flex items-end justify-between gap-2">
+        <div>
+          <div className={`text-[10px] font-bold uppercase tracking-wide ${bad ? "text-rose-700" : low ? "text-amber-700" : "text-emerald-700"}`}>Lucro por {u}</div>
+          <div className={`text-xl font-black leading-tight ${bad ? "text-rose-700" : low ? "text-amber-800" : "text-emerald-800"}`}>
+            {profit < 0 ? "−" : ""}
+            {kz(Math.abs(profit))}
+          </div>
+        </div>
+        <div className="text-right text-[11px] font-semibold text-slate-700">
+          <div>margem {margin.toFixed(1)}%</div>
+          {markup !== null && <div>sobre o custo +{markup.toFixed(0)}%</div>}
+        </div>
+      </div>
+      {stock !== undefined && stock > 0 && cost > 0 && (
+        <div className="text-[11px] text-slate-700 mt-1">
+          Lucro esperado do stock actual ({fmtQty(stock, unit)}): <strong>{kz(profit * stock)}</strong>
+        </div>
+      )}
+      {bad && <div className="text-[11px] font-bold text-rose-700 mt-1">⚠ VENDA ABAIXO DO CUSTO: está a perder dinheiro em cada {u}.</div>}
+      {low && <div className="text-[11px] font-bold text-amber-800 mt-1">⚠ Margem baixa (menos de {MIN_MARGIN}%). Considere subir o preço de venda.</div>}
+    </div>
+  );
+};
+
+export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCreate, onUpdate, onEntry, onAdjust, onLoss, insights, loadMovements }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
-  const [mode, setMode] = useState<"entry" | "adjust" | "edit" | "moves">("entry");
+  const [mode, setMode] = useState<"entry" | "adjust" | "edit" | "moves" | "loss">("entry");
   const [moves, setMoves] = useState<StockMovementRecord[]>([]);
 
   // novo produto
@@ -30,6 +73,9 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
   const [price, setPrice] = useState("");
   const [min, setMin] = useState("");
   const [initial, setInitial] = useState("");
+  const [unit, setUnit] = useState("UN");
+  const [expiry, setExpiry] = useState("");
+  const [lossKind, setLossKind] = useState("VALIDADE");
   // entrada / ajuste / edição
   const [qty, setQty] = useState("");
   const [uCost, setUCost] = useState("");
@@ -62,6 +108,8 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
     setUCost(p.costPrice ? String(p.costPrice) : "");
     setSupplier("");
     setNote("");
+    setExpiry("");
+    setLossKind("VALIDADE");
     setNewStock(String(p.stock));
     setEName(p.name);
     setEPrice(String(p.salePrice));
@@ -70,6 +118,7 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
     if (m === "moves") setMoves(await loadMovements(p.id).catch(() => []));
   };
 
+  const insOf = (id: string) => insights.find((x) => x.productId === id);
   const alerts = products.filter((p) => p.isActive && (p.stock < 0 || ((p.minStock ?? 0) > 0 && p.stock <= (p.minStock ?? 0))));
 
   return (
@@ -91,17 +140,35 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
       {open && (
         <div className="px-4 pb-4 space-y-4">
           {summary && (
-            <div className="grid grid-cols-2 gap-2 text-center">
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2">
-                <div className="text-[10px] font-bold text-slate-600 uppercase">Stock ao custo</div>
-                <div className="text-sm font-bold text-slate-900">{kz(summary.stockValueCost)}</div>
-                <div className="text-[10px] text-slate-500">a vender: {kz(summary.stockValueSale)}</div>
+            <div className="space-y-2">
+              <div className="bg-emerald-50 border-2 border-emerald-300 rounded-xl p-3 text-center">
+                <div className="text-[10px] font-bold text-emerald-700 uppercase">Lucro esperado do stock actual</div>
+                <div className="text-2xl font-black text-emerald-900">{kz(summary.expectedProfit)}</div>
+                <div className="text-[10px] text-emerald-700">se vender tudo ao preço de venda (custo médio {kz(summary.stockValueCost)} → {kz(summary.stockValueSale)})</div>
               </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2">
-                <div className="text-[10px] font-bold text-emerald-700 uppercase">Lucro (30 dias)</div>
-                <div className="text-sm font-bold text-emerald-900">{kz(summary.profit30d)}</div>
-                <div className="text-[10px] text-emerald-700">vendas: {kz(summary.revenue30d)}</div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2">
+                  <div className="text-[10px] font-bold text-slate-600 uppercase">Lucro 30 dias</div>
+                  <div className="text-sm font-bold text-slate-900">{kz(summary.profit30d)}</div>
+                  <div className="text-[10px] text-slate-500">vendas {kz(summary.revenue30d)}</div>
+                </div>
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-2">
+                  <div className="text-[10px] font-bold text-rose-700 uppercase">Perdas 30 dias</div>
+                  <div className="text-sm font-bold text-rose-800">{kz(summary.loss30d)}</div>
+                </div>
+                <div className="bg-slate-900 rounded-xl p-2">
+                  <div className="text-[10px] font-bold text-slate-300 uppercase">Lucro líquido</div>
+                  <div className="text-sm font-bold text-white">{kz(summary.netProfit30d)}</div>
+                </div>
               </div>
+              {(summary.belowCostCount > 0 || summary.lowMarginCount > 0 || summary.expiringCount > 0 || summary.stalledCount > 0) && (
+                <div className="text-[11px] flex flex-wrap gap-1.5">
+                  {summary.belowCostCount > 0 && <span className="bg-rose-100 text-rose-800 font-bold rounded-full px-2 py-0.5">{summary.belowCostCount} abaixo do custo</span>}
+                  {summary.lowMarginCount > 0 && <span className="bg-amber-100 text-amber-800 font-bold rounded-full px-2 py-0.5">{summary.lowMarginCount} com margem baixa</span>}
+                  {summary.expiringCount > 0 && <span className="bg-orange-100 text-orange-800 font-bold rounded-full px-2 py-0.5">{summary.expiringCount} a caducar</span>}
+                  {summary.stalledCount > 0 && <span className="bg-slate-200 text-slate-800 font-bold rounded-full px-2 py-0.5">{summary.stalledCount} parados</span>}
+                </div>
+              )}
             </div>
           )}
 
@@ -112,7 +179,7 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
               </div>
               {alerts.map((p) => (
                 <div key={p.id}>
-                  {p.name}: <strong>{p.stock < 0 ? `stock NEGATIVO (${p.stock})` : `stock ${p.stock} (mínimo ${p.minStock})`}</strong>
+                  {p.name}: <strong>{p.stock < 0 ? `stock NEGATIVO (${fmtQty(p.stock, p.unit)})` : `stock ${fmtQty(p.stock, p.unit)} (mínimo ${p.minStock})`}</strong>
                 </div>
               ))}
             </div>
@@ -124,33 +191,80 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
               <div className="flex justify-between items-start gap-2">
                 <div>
                   <div className="font-bold text-sm text-slate-900">
-                    {p.name} {!p.isActive && <span className="text-[10px] text-rose-600">(desactivado)</span>}
+                    {p.name}{" "}
+                    <span className={`align-middle text-[10px] font-black rounded px-1.5 py-0.5 ${isDecimalUnit(p.unit) ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700"}`}>{(UNIT_SHORT[p.unit] ?? "un").toUpperCase()}</span>{" "}
+                    {!p.isActive && <span className="text-[10px] text-rose-600">(desactivado)</span>}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    compra {kz(p.costPrice ?? 0)} · venda {kz(p.salePrice)} · mín. {p.minStock ?? 0}
+                    custo médio {kz(p.costPrice ?? 0)}
+                    {p.lastCost != null && p.lastCost !== p.costPrice ? ` (último ${kz(p.lastCost)})` : ""} · venda {kz(p.salePrice)}/{UNIT_SHORT[p.unit] ?? "un"} · mín. {p.minStock ?? 0}
                   </div>
                 </div>
-                <div className={`text-right text-lg font-black ${p.stock < 0 ? "text-rose-600" : "text-slate-900"}`}>{p.stock}</div>
+                <div className={`text-right text-lg font-black ${p.stock < 0 ? "text-rose-600" : "text-slate-900"}`}>
+                  {p.stock.toLocaleString("pt-AO", { maximumFractionDigits: 3 })}
+                  <span className="block text-[10px] font-bold text-slate-500">{UNIT_SHORT[p.unit] ?? "un"}</span>
+                </div>
               </div>
+              <ProfitBox cost={p.costPrice ?? 0} sale={p.salePrice} unit={p.unit} stock={p.stock} />
+              {(() => {
+                const x = insOf(p.id);
+                if (!x) return null;
+                return (
+                  <div className="text-[11px] text-slate-600 space-y-0.5">
+                    <div>
+                      ⏱ {x.avgDaysToSell !== null ? <>Demora em média <strong>{x.avgDaysToSell.toLocaleString("pt-AO")} dias</strong> a vender cada entrada</> : "Ainda sem entradas totalmente vendidas"}
+                      {x.daysOfStock !== null && <> · stock para ~<strong>{x.daysOfStock} dias</strong> ({x.dailyRate.toLocaleString("pt-AO")} {UNIT_SHORT[p.unit] ?? "un"}/dia)</>}
+                    </div>
+                    {x.stalled && <div className="font-bold text-slate-800">🐢 Parado: {x.lastSaleAt ? `sem vendas há ${x.idleDays} dias` : `nunca vendeu (há ${x.idleDays} dias em stock)`}</div>}
+                    {x.nextExpiry && (
+                      <div className={x.expiring ? "font-bold text-orange-700" : ""}>
+                        📅 Validade mais próxima: {new Date(x.nextExpiry + "T00:00:00").toLocaleDateString("pt-AO")}
+                        {x.daysToExpiry !== null && (x.daysToExpiry < 0 ? ` (caducado há ${-x.daysToExpiry} dias!)` : ` (em ${x.daysToExpiry} dias)`)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex flex-wrap gap-3 text-xs font-bold text-brand-700">
                 <button type="button" onClick={() => pick(p, "entry")}>+ Entrada</button>
+                <button type="button" onClick={() => pick(p, "loss")} className="text-rose-700">Perda</button>
                 <button type="button" onClick={() => pick(p, "adjust")}>Corrigir stock</button>
                 <button type="button" onClick={() => pick(p, "edit")}>Editar</button>
                 <button type="button" onClick={() => pick(p, "moves")}>Histórico</button>
               </div>
 
               {sel === p.id && mode === "entry" && (
-                <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onEntry(p.id, { quantity: Number(qty), unitCost: uCost, supplier, note }); setSel(null); }); }} className="grid grid-cols-2 gap-2">
-                  <input required className={inp} type="number" min="1" step="1" inputMode="numeric" placeholder="Quantidade" value={qty} onChange={(e) => setQty(e.target.value)} />
-                  <input className={inp} type="number" min="0" step="0.01" inputMode="decimal" placeholder="Preço de compra" value={uCost} onChange={(e) => setUCost(e.target.value)} />
+                <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onEntry(p.id, { quantity: Number(qty.replace(",", ".")), unitCost: uCost, supplier, note, expiryDate: expiry || undefined }); setSel(null); }); }} className="grid grid-cols-2 gap-2">
+                  <input required className={inp} type="number" min={isDecimalUnit(p.unit) ? "0.001" : "1"} step={isDecimalUnit(p.unit) ? "0.001" : "1"} inputMode="decimal" placeholder={`Quantidade (${UNIT_SHORT[p.unit] ?? "un"})`} value={qty} onChange={(e) => setQty(e.target.value)} />
+                  <input className={inp} type="number" min="0" step="0.01" inputMode="decimal" placeholder={`Preço de compra por ${UNIT_SHORT[p.unit] ?? "un"}`} value={uCost} onChange={(e) => setUCost(e.target.value)} />
                   <input className={inp} placeholder="Fornecedor" value={supplier} onChange={(e) => setSupplier(e.target.value)} />
                   <input className={inp} placeholder="Nota (fatura nº…)" value={note} onChange={(e) => setNote(e.target.value)} />
+                  <label className="col-span-2 text-[11px] font-semibold text-slate-600">
+                    Validade (opcional)
+                    <input className={inp + " mt-1"} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+                  </label>
+                  {Number(qty) > 0 && Number(uCost) >= 0 && uCost !== "" && (
+                    <div className="col-span-2 text-[11px] text-slate-600">
+                      Novo custo médio: <strong>{kz(Math.max(p.stock, 0) > 0 ? (Math.max(p.stock, 0) * (p.costPrice ?? 0) + Number(qty) * Number(uCost)) / (Math.max(p.stock, 0) + Number(qty)) : Number(uCost))}</strong>
+                    </div>
+                  )}
                   <button type="submit" disabled={busy} className="col-span-2 bg-slate-900 text-white text-sm font-bold rounded-xl py-2.5 disabled:opacity-50">Registar entrada</button>
                 </form>
               )}
+              {sel === p.id && mode === "loss" && (
+                <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onLoss(p.id, { quantity: Number(qty.replace(",", ".")), kind: lossKind, note }); setSel(null); }); }} className="grid grid-cols-2 gap-2">
+                  <input required className={inp} type="number" min={isDecimalUnit(p.unit) ? "0.001" : "1"} step={isDecimalUnit(p.unit) ? "0.001" : "1"} inputMode="decimal" placeholder={`Quantidade perdida (${UNIT_SHORT[p.unit] ?? "un"})`} value={qty} onChange={(e) => setQty(e.target.value)} />
+                  <select className={inp} value={lossKind} onChange={(e) => setLossKind(e.target.value)}>
+                    {LOSS_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                  <input className={inp + " col-span-2"} placeholder={lossKind === "OUTRO" ? "O que aconteceu? (obrigatório)" : "Nota (opcional)"} value={note} onChange={(e) => setNote(e.target.value)} />
+                  {Number(qty) > 0 && <div className="col-span-2 text-[11px] text-rose-700 font-semibold">Perda estimada: {kz(Number(qty) * (p.costPrice ?? 0))} (ao custo médio)</div>}
+                  <button type="submit" disabled={busy} className="col-span-2 bg-rose-600 text-white text-sm font-bold rounded-xl py-2.5 disabled:opacity-50">Registar perda</button>
+                </form>
+              )}
               {sel === p.id && mode === "adjust" && (
-                <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onAdjust(p.id, Number(newStock), note); setSel(null); }); }} className="grid grid-cols-2 gap-2">
-                  <input required className={inp} type="number" step="1" inputMode="numeric" placeholder="Stock certo" value={newStock} onChange={(e) => setNewStock(e.target.value)} />
+                <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onAdjust(p.id, Number(newStock.replace(",", ".")), note); setSel(null); }); }} className="grid grid-cols-2 gap-2">
+                  <input required className={inp} type="number" step={isDecimalUnit(p.unit) ? "0.001" : "1"} inputMode="decimal" placeholder="Stock certo" value={newStock} onChange={(e) => setNewStock(e.target.value)} />
                   <input required className={inp} placeholder="Motivo" value={note} onChange={(e) => setNote(e.target.value)} />
                   <button type="submit" disabled={busy} className="col-span-2 bg-slate-900 text-white text-sm font-bold rounded-xl py-2.5 disabled:opacity-50">Corrigir stock</button>
                 </form>
@@ -158,9 +272,10 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
               {sel === p.id && mode === "edit" && (
                 <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onUpdate(p.id, { name: eName, salePrice: ePrice, costPrice: eCost, minStock: eMin }); setSel(null); }); }} className="grid grid-cols-2 gap-2">
                   <input required className={inp + " col-span-2"} value={eName} onChange={(e) => setEName(e.target.value)} />
+                  <div className="col-span-2"><ProfitBox cost={Number(eCost) || 0} sale={Number(ePrice) || 0} unit={p.unit} /></div>
                   <input required className={inp} type="number" min="1" step="0.01" inputMode="decimal" placeholder="Preço de venda" value={ePrice} onChange={(e) => setEPrice(e.target.value)} />
                   <input className={inp} type="number" min="0" step="0.01" inputMode="decimal" placeholder="Preço de compra" value={eCost} onChange={(e) => setECost(e.target.value)} />
-                  <input className={inp} type="number" min="0" step="1" inputMode="numeric" placeholder="Stock mínimo" value={eMin} onChange={(e) => setEMin(e.target.value)} />
+                  <input className={inp} type="number" min="0" step={isDecimalUnit(p.unit) ? "0.001" : "1"} inputMode="decimal" placeholder="Stock mínimo" value={eMin} onChange={(e) => setEMin(e.target.value)} />
                   <button type="button" disabled={busy} onClick={() => run(async () => { await onUpdate(p.id, { isActive: !p.isActive }); setSel(null); })} className={`text-xs font-bold rounded-xl ${p.isActive ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"}`}>
                     {p.isActive ? "Desactivar" : "Reactivar"}
                   </button>
@@ -180,7 +295,7 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
                       </span>
                       <span className="font-semibold shrink-0">
                         {m.quantity > 0 ? "+" : ""}
-                        {m.quantity} → {m.stockAfter}
+                        {m.quantity.toLocaleString("pt-AO", { maximumFractionDigits: 3 })} → {m.stockAfter.toLocaleString("pt-AO", { maximumFractionDigits: 3 })}
                       </span>
                     </div>
                   ))}
@@ -189,13 +304,35 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
             </div>
           ))}
 
-          <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onCreate({ name, costPrice: cost, salePrice: price, minStock: min, initialStock: initial }); setName(""); setCost(""); setPrice(""); setMin(""); setInitial(""); }); }} className="border-t border-slate-100 pt-3 grid grid-cols-2 gap-2">
+          <form onSubmit={(e) => { e.preventDefault(); run(async () => { await onCreate({ name, unit, costPrice: cost, salePrice: price, minStock: min, initialStock: initial, expiryDate: expiry || undefined }); setName(""); setCost(""); setPrice(""); setMin(""); setInitial(""); setExpiry(""); }); }} className="border-t border-slate-100 pt-3 grid grid-cols-2 gap-2">
             <div className="col-span-2 text-[11px] font-bold text-slate-600 uppercase tracking-wider">Novo produto</div>
             <input required className={inp + " col-span-2"} placeholder="Nome (ex.: APOLLO BUTTER CHOCOLATE)" value={name} onChange={(e) => setName(e.target.value)} />
-            <input className={inp} type="number" min="0" step="0.01" inputMode="decimal" placeholder="Preço de compra" value={cost} onChange={(e) => setCost(e.target.value)} />
-            <input required className={inp} type="number" min="1" step="0.01" inputMode="decimal" placeholder="Preço de venda" value={price} onChange={(e) => setPrice(e.target.value)} />
-            <input className={inp} type="number" min="0" step="1" inputMode="numeric" placeholder="Stock mínimo (aviso)" value={min} onChange={(e) => setMin(e.target.value)} />
-            <input className={inp} type="number" min="0" step="1" inputMode="numeric" placeholder="Stock inicial" value={initial} onChange={(e) => setInitial(e.target.value)} />
+            <div className="col-span-2">
+              <div className="text-[11px] font-semibold text-slate-600 mb-1">Vende-se por…</div>
+              <div className="grid grid-cols-2 gap-2">
+                {["UN", "KG"].map((u) => (
+                  <button key={u} type="button" onClick={() => setUnit(u)} className={`rounded-xl border-2 py-2 text-sm font-black ${unit === u ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700"}`}>
+                    {u === "UN" ? "UNIDADE" : "QUILO (KG)"}
+                  </button>
+                ))}
+              </div>
+              <select className={inp + " mt-2"} value={unit} onChange={(e) => setUnit(e.target.value)}>
+                {UNIT_ORDER.map((u) => <option key={u} value={u}>{UNIT_LABEL[u]}</option>)}
+              </select>
+            </div>
+            <input className={inp} type="number" min="0" step="0.01" inputMode="decimal" placeholder={`Preço de compra por ${UNIT_SHORT[unit]}`} value={cost} onChange={(e) => setCost(e.target.value)} />
+            <input required className={inp} type="number" min="1" step="0.01" inputMode="decimal" placeholder={`Preço de venda por ${UNIT_SHORT[unit]}`} value={price} onChange={(e) => setPrice(e.target.value)} />
+            {Number(price) > 0 && (
+              <div className="col-span-2">
+                <ProfitBox cost={Number(cost) || 0} sale={Number(price)} unit={unit} />
+              </div>
+            )}
+            <input className={inp} type="number" min="0" step={isDecimalUnit(unit) ? "0.001" : "1"} inputMode="decimal" placeholder="Stock mínimo (aviso)" value={min} onChange={(e) => setMin(e.target.value)} />
+            <input className={inp} type="number" min="0" step={isDecimalUnit(unit) ? "0.001" : "1"} inputMode="decimal" placeholder={`Stock inicial (${UNIT_SHORT[unit]})`} value={initial} onChange={(e) => setInitial(e.target.value)} />
+            <label className="col-span-2 text-[11px] font-semibold text-slate-600">
+              Validade do stock inicial (opcional)
+              <input className={inp + " mt-1"} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            </label>
             <button type="submit" disabled={busy} className="col-span-2 bg-slate-900 hover:bg-brand-600 text-white text-sm font-bold rounded-xl py-2.5 disabled:opacity-50">Criar produto</button>
           </form>
 
@@ -208,7 +345,7 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
                     {new Date(i.createdAt).toLocaleDateString("pt-AO")} · {i.userName}
                   </span>
                   <span className={`font-semibold ${i.totalDifference < 0 ? "text-rose-600" : i.totalDifference > 0 ? "text-amber-600" : "text-emerald-600"}`}>
-                    {i.totalDifference === 0 ? "sem diferenças" : `${i.totalDifference > 0 ? "+" : ""}${i.totalDifference} un (${kz(i.valueDifference)})`}
+                    {i.totalDifference === 0 ? "sem diferenças" : `${i.totalDifference > 0 ? "+" : ""}${i.totalDifference} (${kz(i.valueDifference)})`}
                   </span>
                 </div>
               ))}
