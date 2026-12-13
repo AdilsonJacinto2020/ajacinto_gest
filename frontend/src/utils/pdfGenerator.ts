@@ -1,6 +1,7 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { COMPANY_INFO } from "../constants/catalog";
+import { fmtQty } from "./units";
 
 export interface InvoicePrintData {
   invoiceNumber: string;
@@ -18,6 +19,7 @@ export interface InvoicePrintData {
     productName: string;
     recipient: string;
     quantity: number;
+    unit?: string | null;
     unitPrice: number;
     totalPrice: number;
   }>;
@@ -146,7 +148,7 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
       ? [
           idx + 1,
           it.productName,
-          it.quantity,
+          fmtQty(it.quantity, it.unit),
           `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
           `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
         ]
@@ -155,7 +157,7 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
           it.operator,
           it.productName,
           it.recipient,
-          it.quantity,
+          fmtQty(it.quantity, it.unit),
           `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
           `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
         ]
