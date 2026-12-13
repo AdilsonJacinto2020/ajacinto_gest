@@ -12,6 +12,7 @@ import {
   MyShift,
   ProductRecord,
   ProductsSummary,
+  ProductInsight,
   StockMovementRecord,
   InventoryStatus,
   InventoryResult,
@@ -25,6 +26,7 @@ import { Login } from "./components/Login";
 import { Operadores } from "./components/Operadores";
 import { PainelOperador } from "./components/PainelOperador";
 import { Estoque } from "./components/Estoque";
+import { round3 } from "./utils/units";
 import { Inventario } from "./components/Inventario";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
@@ -94,6 +96,7 @@ export default function App() {
   const [myShift, setMyShift] = useState<MyShift | null>(null);
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [productsSummary, setProductsSummary] = useState<ProductsSummary | null>(null);
+  const [productInsights, setProductInsights] = useState<ProductInsight[]>([]);
   const [inventories, setInventories] = useState<InventoryRecord[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<InventoryStatus | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -163,7 +166,7 @@ export default function App() {
     if (!me) return;
     const admin = me.role === "ADMIN";
     try {
-      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus, pins] = await Promise.all([
         api<SalePointState[]>("/points"),
         admin ? api<WalletState[]>("/wallets") : Promise.resolve([] as WalletState[]),
         admin ? api<TransferRecord[]>("/transfers") : Promise.resolve([] as TransferRecord[]),
@@ -177,9 +180,11 @@ export default function App() {
         admin ? api<ProductsSummary>("/products/summary").catch(() => null) : Promise.resolve(null),
         admin ? api<InventoryRecord[]>("/inventory").catch(() => [] as InventoryRecord[]) : Promise.resolve([] as InventoryRecord[]),
         api<InventoryStatus>("/inventory/status").catch(() => null),
+        admin ? api<ProductInsight[]>("/products/insights").catch(() => [] as ProductInsight[]) : Promise.resolve([] as ProductInsight[]),
       ]);
       setProducts(prods);
       setProductsSummary(psum);
+      setProductInsights(pins);
       setInventories(invList);
       setInventoryStatus(invStatus);
       setWhatsapp(cfg.whatsappNumber || "");
@@ -308,17 +313,17 @@ export default function App() {
 
   // Produtos do stock (cantina): vêm do cadastro, sem operadora nem destinatário.
   // Têm fatura própria: não se misturam com recargas.
-  const handleAddProduct = (product: ProductRecord) => {
+  const handleAddProduct = (product: ProductRecord, qty = 1) => {
     if (cart.some((it) => it.operator !== "PRODUTOS")) {
       showToast("Fatura de recargas aberta", "Termine ou esvazie a fatura atual antes de vender produtos.", "error");
       return;
     }
     setCart((prev) => {
       const existing = prev.find((it) => it.productId === product.id);
-      if (existing) return prev.map((it) => (it.id === existing.id ? { ...it, quantity: it.quantity + 1 } : it));
+      if (existing) return prev.map((it) => (it.id === existing.id ? { ...it, quantity: round3(it.quantity + qty) } : it));
       return [
         ...prev,
-        { id: `prod-${product.id}`, catalogId: "produto", operator: "PRODUTOS", name: product.name, category: "Produtos", price: product.salePrice, recipient: "", quantity: 1, productId: product.id },
+        { id: `prod-${product.id}`, catalogId: "produto", operator: "PRODUTOS", name: product.name, category: "Produtos", price: product.salePrice, recipient: "", quantity: qty, productId: product.id, unit: product.unit },
       ];
     });
   };
@@ -345,7 +350,7 @@ export default function App() {
     try {
       await api(`/products/${id}/entry`, { body: d });
       await loadAll();
-      showToast("Entrada registada", `+${d.quantity} unidades no stock.`, "success");
+      showToast("Entrada registada", `+${d.quantity} no stock.`, "success");
     } catch (e) {
       fail("Não foi possível registar a entrada", e);
     }
@@ -359,13 +364,22 @@ export default function App() {
       fail("Não foi possível corrigir o stock", e);
     }
   };
+  const handleProductLoss = async (id: string, d: any) => {
+    try {
+      await api(`/products/${id}/loss`, { body: d });
+      await loadAll();
+      showToast("Perda registada", "O stock foi abatido e a perda conta no lucro.", "success");
+    } catch (e) {
+      fail("Não foi possível registar a perda", e);
+    }
+  };
   const loadMovements = (id: string) => api<StockMovementRecord[]>(`/products/movements?productId=${id}`);
 
   const handleInventory = async (lines: Array<{ productId: string; counted: number }>, notes: string): Promise<InventoryResult | null> => {
     try {
       const r = await api<InventoryResult>("/inventory", { body: { lines, notes } });
       await loadAll();
-      showToast("Inventário guardado", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference} unidades.`, r.totalDifference === 0 ? "success" : "info");
+      showToast("Inventário guardado", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference}.`, r.totalDifference === 0 ? "success" : "info");
       return r;
     } catch (e) {
       fail("Não foi possível guardar o inventário", e);
@@ -465,7 +479,7 @@ export default function App() {
       prev
         .map((it) => {
           if (it.id === id) {
-            const newQ = it.quantity + delta;
+            const newQ = round3(it.quantity + delta);
             return newQ > 0 ? { ...it, quantity: newQ } : null;
           }
           return it;
@@ -646,7 +660,11 @@ export default function App() {
       return;
     }
 
-    const subtotal = cart.reduce((acc, it) => acc + it.price * it.quantity, 0);
+    if (cart.some((it) => !(it.quantity > 0))) {
+      showToast("Quantidade em falta", "Escreva a quantidade (ex.: 0,750 kg) em todos os itens.", "error");
+      return;
+    }
+    const subtotal = Math.round(cart.reduce((acc, it) => acc + it.price * it.quantity, 0) * 100) / 100;
     setSaving(true);
     try {
       // A fatura só existe depois de o servidor a gravar. O número vem da base de dados.
@@ -695,8 +713,9 @@ export default function App() {
           productName: it.name,
           recipient: it.recipient.trim(),
           quantity: it.quantity,
+          unit: it.unit,
           unitPrice: it.price,
-          totalPrice: it.price * it.quantity,
+          totalPrice: Math.round(it.price * it.quantity * 100) / 100,
         })),
         subtotal,
         taxRate: 0,
@@ -904,6 +923,7 @@ export default function App() {
               notes={invoiceNotes}
               onNotesChange={setInvoiceNotes}
               onUpdateQuantity={handleUpdateQuantity}
+              onSetQuantity={(id, q) => setCart((prev) => prev.map((it) => (it.id === id ? { ...it, quantity: Number.isFinite(q) ? Math.round(q * 1000) / 1000 : 0 } : it)))}
               onUpdateRecipient={handleUpdateRecipient}
               onRemoveItem={handleRemoveItem}
               onClientNameChange={setClientName}
@@ -927,6 +947,8 @@ export default function App() {
           onUpdate={handleUpdateProduct}
           onEntry={handleProductEntry}
           onAdjust={handleAdjustStock}
+          onLoss={handleProductLoss}
+          insights={productInsights}
           loadMovements={loadMovements}
         />
         <DefinicoesFatura footer={invoiceFooter} whatsapp={whatsapp} onSave={handleSaveFooter} />
