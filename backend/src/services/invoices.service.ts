@@ -26,6 +26,8 @@ const r2 = (n: number) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 /** Ano em hora de Luanda (UTC+1, sem hora de verão). */
 const anoEmLuanda = (d = new Date()) => new Date(d.getTime() + 60 * 60 * 1000).getUTCFullYear();
+/** Data de hoje em Luanda: AAAA-MM-DD */
+const dataEmLuanda = (d = new Date()) => new Date(d.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
 
 export interface CreateInvoiceInput {
   clientName?: string;
@@ -179,7 +181,7 @@ export class InvoicesService {
 
       // Número sequencial sem buracos e sem repetições
       const year = anoEmLuanda();
-      const invoiceNumber = await this.nextInvoiceNumber(m, year);
+      const invoiceNumber = await this.nextInvoiceNumber(m, year, dataEmLuanda());
 
       // Turno aberto DESTE operador neste ponto (cada operador tem o seu caixa)
       const shift = await m.findOne(Shift, {
@@ -282,13 +284,14 @@ export class InvoicesService {
    * Na primeira vez que a série é usada, arranca depois do maior número já existente,
    * para nunca colidir com faturas anteriores.
    */
-  private async nextInvoiceNumber(m: DataSource['manager'], year: number): Promise<string> {
+  private async nextInvoiceNumber(m: DataSource['manager'], year: number, date: string): Promise<string> {
     const key = `FR-${year}`;
-    const prefix = `FR ${year}/`;
+    // Formato: FR 2026-12-13/0007 → a data da fatura + contador do ano (nunca repete, nunca volta atrás).
+    // Os números antigos (FR 2026/0001) continuam válidos e o contador segue a partir deles.
     const [{ max }] = await m.query(
-      `SELECT COALESCE(MAX(CAST(SPLIT_PART("invoiceNumber", '/', 2) AS int)), 0) AS max
+      `SELECT COALESCE(MAX(CAST(substring("invoiceNumber" from '/([0-9]+)$') AS int)), 0) AS max
          FROM "invoices" WHERE "invoiceNumber" LIKE $1`,
-      [`${prefix}%`],
+      [`FR ${year}%`],
     );
     const rows = await m.query(
       `INSERT INTO "document_sequences" ("key", "lastNumber") VALUES ($1, $2)
@@ -297,6 +300,6 @@ export class InvoicesService {
       [key, Number(max) + 1],
     );
     const n = Number(rows[0].lastNumber);
-    return `${prefix}${String(n).padStart(4, '0')}`;
+    return `FR ${date}/${String(n).padStart(4, '0')}`;
   }
 }
