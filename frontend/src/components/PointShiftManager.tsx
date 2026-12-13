@@ -1260,7 +1260,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                 <li>Zerar saldos das carteiras (Unitel, Africell, ZAP/DStv, Caixa Geral) para 0 Kz.</li>
                 <li>Zerar dinheiro em caixa de todos os pontos de venda para 0 Kz.</li>
                 <li>Limpar faturas, histórico de despesas e turnos anteriores.</li>
-                <li>Reiniciar a numeração da fatura para <strong>FR 2026/0001</strong>.</li>
+                <li>Reiniciar a numeração da fatura para <strong>FR AAAA-MM-DD/0001</strong>.</li>
               </ul>
             </div>
 
