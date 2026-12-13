@@ -3,7 +3,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { InventoryCount, InventoryLine, Product } from '../entities/product.entity';
 import { User, UserRole } from '../entities/user.entity';
-import { logMovement } from './products.service';
+import { logMovement, syncLots } from './products.service';
+import { round3, DECIMAL_UNITS } from '../stock.util';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = 86400000;
@@ -54,14 +55,14 @@ export class InventoryService {
     if (!Array.isArray(b?.lines) || b.lines.length === 0) throw new BadRequestException('Conte pelo menos um produto.');
     const counted = new Map<string, number>();
     for (const l of b.lines) {
-      const n = Number(l?.counted);
-      if (!UUID.test(String(l?.productId)) || !Number.isInteger(n) || n < 0 || n > 1000000) {
-        throw new BadRequestException('Contagem inválida. Use números inteiros (0 ou mais).');
+      const n = Number(String(l?.counted).replace(',', '.'));
+      if (!UUID.test(String(l?.productId)) || !Number.isFinite(n) || n < 0 || n > 1000000 || round3(n) !== n) {
+        throw new BadRequestException('Contagem inválida (0 ou mais; no máximo 3 casas decimais).');
       }
       counted.set(String(l.productId), n);
     }
     return this.ds.transaction(async (m) => {
-      const products = await m.query(`SELECT "id","name","stock","costPrice" FROM "products" WHERE "isActive" = true ORDER BY "name" FOR UPDATE`);
+      const products = await m.query(`SELECT "id","name","stock","costPrice","unit" FROM "products" WHERE "isActive" = true ORDER BY "name" FOR UPDATE`);
       const missing = products.filter((p: any) => !counted.has(p.id));
       if (missing.length) throw new BadRequestException(`Falta contar: ${missing.map((p: any) => p.name).join(', ')}.`);
 
@@ -70,10 +71,11 @@ export class InventoryService {
       const lines: Array<{ productId: string; productName: string; expected: number; counted: number; difference: number }> = [];
       for (const p of products) {
         const c = counted.get(p.id)!;
-        const diff = c - p.stock;
+        if (!DECIMAL_UNITS.includes(p.unit) && !Number.isInteger(c)) throw new BadRequestException(`"${p.name}" conta-se em unidades inteiras.`);
+        const diff = round3(c - Number(p.stock));
         totalDiff += diff;
         valueDiff += diff * Number(p.costPrice);
-        lines.push({ productId: p.id, productName: p.name, expected: p.stock, counted: c, difference: diff });
+        lines.push({ productId: p.id, productName: p.name, expected: Number(p.stock), counted: c, difference: diff });
       }
       const inv = await m.save(
         InventoryCount,
@@ -83,6 +85,7 @@ export class InventoryService {
         await m.save(InventoryLine, m.create(InventoryLine, { inventoryId: inv.id, ...l }));
         if (l.difference !== 0) {
           await m.query(`UPDATE "products" SET "stock" = $1, "updatedAt" = now() WHERE "id" = $2`, [l.counted, l.productId]);
+          await syncLots(m, l.productId, l.difference, Number(products.find((x: any) => x.id === l.productId).costPrice), 'INVENTARIO');
           await logMovement(m, { id: l.productId, name: l.productName }, 'INVENTARIO', l.difference, l.counted, { note: 'Inventário semanal', userName: user.name });
         }
       }
