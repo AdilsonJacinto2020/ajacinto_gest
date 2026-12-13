@@ -26,8 +26,12 @@ export class InvoiceItem {
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
   unitCost: number | null;
 
-  @Column({ type: 'int', default: 1 })
-  quantity: number;
+  @Column({ type: 'decimal', precision: 12, scale: 3, default: 1, transformer: { to: (v: number) => v, from: (v: any) => (v === null || v === undefined ? v : Number(v)) } })
+  quantity: number; // aceita decimais (produtos vendidos ao quilo)
+
+  /** Unidade do produto (UN, KG, LT, CX, SC) para mostrar na fatura */
+  @Column({ type: 'varchar', nullable: true })
+  unit: string | null;
 
   @Column({ type: 'decimal', precision: 12, scale: 2 })
   unitPrice: number;

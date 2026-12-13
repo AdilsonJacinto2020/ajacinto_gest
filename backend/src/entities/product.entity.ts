@@ -1,5 +1,8 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 
+// Colunas numéricas voltam como número (e não como texto) da base de dados.
+const num = { to: (v: number) => v, from: (v: any) => (v === null || v === undefined ? v : Number(v)) };
+
 /** Produto da cantina (stock próprio). O stock pode ficar negativo se o administrador o autorizar. */
 @Entity('products')
 export class Product {
@@ -15,16 +18,25 @@ export class Product {
   @Column({ type: 'varchar', nullable: true })
   category: string | null;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  costPrice: number; // preço de compra
+  /** UN (unidade), KG (quilo), LT (litro), CX (caixa), SC (saco) */
+  @Column({ type: 'varchar', default: 'UN' })
+  unit: string;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  salePrice: number; // preço de venda
+  /** Custo MÉDIO (é com este que se calcula o lucro) */
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0, transformer: num })
+  costPrice: number;
 
-  @Column({ type: 'int', default: 0 })
+  /** Último preço pago ao fornecedor */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: num })
+  lastCost: number | null;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0, transformer: num })
+  salePrice: number; // preço de venda (por unidade ou por kg)
+
+  @Column({ type: 'decimal', precision: 12, scale: 3, default: 0, transformer: num })
   stock: number;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: 'decimal', precision: 12, scale: 3, default: 0, transformer: num })
   minStock: number; // abaixo disto, avisa
 
   @Column({ default: true })
@@ -37,7 +49,43 @@ export class Product {
   updatedAt: Date;
 }
 
-/** Cada entrada, venda, anulação, ajuste ou inventário fica aqui (histórico do stock). */
+/** Cada entrada de mercadoria é um lote, com data e (opcional) validade. As vendas gastam os lotes por ordem. */
+@Entity('stock_lots')
+export class ProductLot {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  productId: string;
+
+  /** ENTRADA | INICIAL | ANULACAO | AJUSTE | INVENTARIO (só ENTRADA e INICIAL contam para o tempo de saída) */
+  @Column()
+  source: string;
+
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
+  quantity: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
+  remaining: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0, transformer: num })
+  unitCost: number;
+
+  @Column({ type: 'date', nullable: true })
+  expiryDate: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  supplier: string | null;
+
+  /** Quando o último pedaço do lote foi vendido */
+  @Column({ type: 'timestamp', nullable: true })
+  soldOutAt: Date | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+/** Cada entrada, venda, anulação, perda, ajuste ou inventário fica aqui (histórico do stock). */
 @Entity('stock_movements')
 export class StockMovement {
   @PrimaryGeneratedColumn('uuid')
@@ -50,15 +98,15 @@ export class StockMovement {
   productName: string;
 
   @Column()
-  type: string; // ENTRADA | VENDA | ANULACAO | AJUSTE | INVENTARIO
+  type: string; // ENTRADA | VENDA | ANULACAO | PERDA | AJUSTE | INVENTARIO
 
-  @Column({ type: 'int' })
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   quantity: number; // com sinal: +entra, −sai
 
-  @Column({ type: 'int' })
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   stockAfter: number;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: num })
   unitCost: number | null;
 
   @Column({ type: 'varchar', nullable: true })
@@ -88,11 +136,11 @@ export class InventoryCount {
   @Column({ type: 'uuid', nullable: true })
   userId: string | null;
 
-  @Column({ type: 'int', default: 0 })
-  totalDifference: number; // soma das diferenças (unidades)
+  @Column({ type: 'decimal', precision: 12, scale: 3, default: 0, transformer: num })
+  totalDifference: number; // soma das diferenças
 
   @Column({ type: 'decimal', precision: 14, scale: 2, default: 0 })
-  valueDifference: number; // diferença ao preço de compra
+  valueDifference: number; // diferença ao custo médio
 
   @Column({ type: 'text', nullable: true })
   notes: string | null;
@@ -115,12 +163,12 @@ export class InventoryLine {
   @Column()
   productName: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   expected: number;
 
-  @Column({ type: 'int' })
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   counted: number;
 
-  @Column({ type: 'int' })
+  @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   difference: number;
 }
