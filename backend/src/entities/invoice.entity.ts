@@ -23,7 +23,7 @@ export class Invoice {
   id: string;
 
   @Column({ unique: true })
-  invoiceNumber: string; // Ex: "FR 2026/0001"
+  invoiceNumber: string; // Ex: "FR 2026-12-13/0001"
 
   @Column({ default: 'Consumidor Final' })
   clientName: string;
