@@ -18,6 +18,12 @@ export class ProductsController {
   }
 
   @AdminOnly()
+  @Get('insights')
+  insights() {
+    return this.svc.insights();
+  }
+
+  @AdminOnly()
   @Get('movements')
   movements(@Query('productId') productId?: string) {
     return this.svc.movements(productId);
@@ -39,6 +45,12 @@ export class ProductsController {
   @Post(':id/entry')
   entry(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     return this.svc.entry(id, body, req.user);
+  }
+
+  @AdminOnly()
+  @Post(':id/loss')
+  loss(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    return this.svc.loss(id, body, req.user);
   }
 
   @AdminOnly()
