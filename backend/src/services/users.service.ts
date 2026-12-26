@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { User, UserRole } from '../entities/user.entity';
 import { SalePoint } from '../entities/sale-point.entity';
+import { timingSafeEqual } from 'crypto';
 import { hashPassword, signToken, verifyPassword } from '../auth/auth.util';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -10,6 +11,8 @@ const USERNAME = /^[a-z0-9._-]{3,30}$/;
 
 /** Tentativas falhadas por utilizador (em memória; trava 5 erros durante 5 minutos). */
 const fails = new Map<string, { n: number; until: number }>();
+/** Tentativas falhadas de recuperação (globais: 5 erros trava 15 minutos). */
+const recoverFails = { n: 0, until: 0 };
 
 @Injectable()
 export class UsersService {
@@ -76,6 +79,33 @@ export class UsersService {
       fails.set(uname, { n: (cur && cur.until > Date.now() ? cur.n : 0) + 1, until: Date.now() + 5 * 60000 });
       throw new UnauthorizedException('Utilizador ou senha incorrectos.');
     }
+    fails.delete(uname);
+    return { token: signToken(u.id), user: await this.view(u) };
+  }
+
+  /**
+   * Recuperar o acesso do administrador (esqueceu a senha).
+   * Exige a chave do servidor (ADMIN_SETUP_KEY ou ADMIN_RESET_KEY, definida na Vercel) — só quem controla o servidor a tem.
+   */
+  async recoverAdmin(b: { username?: string; newPassword?: string; key?: string }) {
+    const serverKey = process.env.ADMIN_SETUP_KEY || process.env.ADMIN_RESET_KEY;
+    if (!serverKey) throw new ForbiddenException('Recuperação desactivada: defina ADMIN_SETUP_KEY (ou ADMIN_RESET_KEY) no servidor e volte a publicar.');
+    if (recoverFails.n >= 5 && recoverFails.until > Date.now()) throw new UnauthorizedException('Demasiadas tentativas. Espere 15 minutos.');
+    const given = Buffer.from(String(b?.key ?? ''));
+    const real = Buffer.from(serverKey);
+    const ok = given.length === real.length && timingSafeEqual(given, real);
+    if (!ok) {
+      recoverFails.n = (recoverFails.until > Date.now() ? recoverFails.n : 0) + 1;
+      recoverFails.until = Date.now() + 15 * 60000;
+      throw new ForbiddenException('Chave incorrecta.');
+    }
+    recoverFails.n = 0;
+    if (String(b?.newPassword ?? '').length < 6) throw new BadRequestException('A nova senha precisa de pelo menos 6 caracteres.');
+    const uname = String(b?.username ?? '').trim().toLowerCase();
+    const repo = this.ds.getRepository(User);
+    const u = await repo.findOne({ where: { username: uname } });
+    if (!u || u.role !== UserRole.ADMIN) throw new NotFoundException('Não existe um administrador com esse utilizador.');
+    await repo.update(u.id, { passwordHash: hashPassword(String(b.newPassword)), isActive: true });
     fails.delete(uname);
     return { token: signToken(u.id), user: await this.view(u) };
   }
