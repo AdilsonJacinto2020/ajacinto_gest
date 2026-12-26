@@ -141,6 +141,11 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
         <div className="px-4 pb-4 space-y-4">
           {summary && (
             <div className="space-y-2">
+              <div className="bg-slate-900 border-2 border-slate-700 rounded-xl p-3 text-center">
+                <div className="text-[10px] font-bold text-slate-300 uppercase">Valor do stock ao custo</div>
+                <div className="text-2xl font-black text-white">{kz(summary.stockValueCost)}</div>
+                <div className="text-[10px] text-slate-400">dinheiro investido na mercadoria que tens agora</div>
+              </div>
               <div className="bg-emerald-50 border-2 border-emerald-300 rounded-xl p-3 text-center">
                 <div className="text-[10px] font-bold text-emerald-700 uppercase">Lucro esperado do stock actual</div>
                 <div className="text-2xl font-black text-emerald-900">{kz(summary.expectedProfit)}</div>
