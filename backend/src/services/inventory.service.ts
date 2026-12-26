@@ -4,7 +4,10 @@ import { DataSource } from 'typeorm';
 import { InventoryCount, InventoryLine, Product } from '../entities/product.entity';
 import { User, UserRole } from '../entities/user.entity';
 import { logMovement, syncLots } from './products.service';
-import { round3, DECIMAL_UNITS } from '../stock.util';
+import { round3, DECIMAL_UNITS, consumeLots } from '../stock.util';
+
+const LOSS_KINDS = ['VALIDADE', 'ESTRAGADO', 'ROUBO', 'OUTRO'];
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = 86400000;
@@ -50,32 +53,52 @@ export class InventoryService {
   }
 
   /** Regista a contagem: compara com o stock do sistema, guarda as diferenças e acerta o stock. */
-  async create(user: User, b: { lines: Array<{ productId: string; counted: number }>; notes?: string }) {
+  async create(user: User, b: { lines: Array<{ productId: string; counted: number; reason?: string; lossKind?: string; note?: string }>; notes?: string }) {
     if (!this.canCount(user)) throw new ForbiddenException('A sua conta não pode fazer o inventário.');
     if (!Array.isArray(b?.lines) || b.lines.length === 0) throw new BadRequestException('Conte pelo menos um produto.');
     const counted = new Map<string, number>();
+    const why = new Map<string, { reason?: string; lossKind?: string; note?: string }>();
     for (const l of b.lines) {
       const n = Number(String(l?.counted).replace(',', '.'));
       if (!UUID.test(String(l?.productId)) || !Number.isFinite(n) || n < 0 || n > 1000000 || round3(n) !== n) {
         throw new BadRequestException('Contagem inválida (0 ou mais; no máximo 3 casas decimais).');
       }
       counted.set(String(l.productId), n);
+      why.set(String(l.productId), { reason: l?.reason ? String(l.reason).toUpperCase() : undefined, lossKind: l?.lossKind ? String(l.lossKind).toUpperCase() : undefined, note: l?.note ? String(l.note).trim() : undefined });
     }
     return this.ds.transaction(async (m) => {
-      const products = await m.query(`SELECT "id","name","stock","costPrice","unit" FROM "products" WHERE "isActive" = true ORDER BY "name" FOR UPDATE`);
+      const products = await m.query(`SELECT "id","name","stock","costPrice","salePrice","unit" FROM "products" WHERE "isActive" = true ORDER BY "name" FOR UPDATE`);
       const missing = products.filter((p: any) => !counted.has(p.id));
       if (missing.length) throw new BadRequestException(`Falta contar: ${missing.map((p: any) => p.name).join(', ')}.`);
 
       let totalDiff = 0;
       let valueDiff = 0;
-      const lines: Array<{ productId: string; productName: string; expected: number; counted: number; difference: number }> = [];
+      const lines: Array<{ productId: string; productName: string; expected: number; counted: number; difference: number; reason: string | null; note: string | null }> = [];
+      let salesValue = 0;
+      let lossValue = 0;
       for (const p of products) {
         const c = counted.get(p.id)!;
         if (!DECIMAL_UNITS.includes(p.unit) && !Number.isInteger(c)) throw new BadRequestException(`"${p.name}" conta-se em unidades inteiras.`);
         const diff = round3(c - Number(p.stock));
         totalDiff += diff;
         valueDiff += diff * Number(p.costPrice);
-        lines.push({ productId: p.id, productName: p.name, expected: Number(p.stock), counted: c, difference: diff });
+        // Cada diferença precisa de um motivo: falta → venda não registada ou perda; sobra → entrada não registada ou erro
+        const w = why.get(p.id) ?? {};
+        let reason: string | null = null;
+        let note: string | null = w.note || null;
+        if (diff < 0) {
+          reason = w.reason === 'VENDA' || w.reason === 'PERDA' ? w.reason : null;
+          if (!reason) throw new BadRequestException(`"${p.name}": faltam ${-diff}. Diga se foi VENDA (não registada) ou PERDA.`);
+          if (reason === 'PERDA') {
+            const k = w.lossKind && LOSS_KINDS.includes(w.lossKind) ? w.lossKind : 'ESTRAGADO';
+            if (k === 'OUTRO' && (!note || note.length < 3)) throw new BadRequestException(`"${p.name}": escreva o que aconteceu à perda.`);
+            note = `${k}${note ? ': ' + note : ''}`;
+            lossValue += -diff * Number(p.costPrice);
+          } else salesValue += -diff * Number(p.salePrice);
+        } else if (diff > 0) {
+          reason = w.reason === 'ENTRADA' || w.reason === 'ERRO' ? w.reason : 'ERRO';
+        }
+        lines.push({ productId: p.id, productName: p.name, expected: Number(p.stock), counted: c, difference: diff, reason, note });
       }
       const inv = await m.save(
         InventoryCount,
@@ -85,11 +108,20 @@ export class InventoryService {
         await m.save(InventoryLine, m.create(InventoryLine, { inventoryId: inv.id, ...l }));
         if (l.difference !== 0) {
           await m.query(`UPDATE "products" SET "stock" = $1, "updatedAt" = now() WHERE "id" = $2`, [l.counted, l.productId]);
-          await syncLots(m, l.productId, l.difference, Number(products.find((x: any) => x.id === l.productId).costPrice), 'INVENTARIO');
-          await logMovement(m, { id: l.productId, name: l.productName }, 'INVENTARIO', l.difference, l.counted, { note: 'Inventário semanal', userName: user.name });
+          const pr = products.find((x: any) => x.id === l.productId);
+          if (l.reason === 'VENDA') {
+            await consumeLots(m, l.productId, -l.difference, true);
+            await logMovement(m, { id: l.productId, name: l.productName }, 'VENDA_MANUAL', l.difference, l.counted, { unitCost: Number(pr.costPrice), unitPrice: Number(pr.salePrice), note: 'Venda não registada (correção de inventário)' + (l.note ? ': ' + l.note : ''), userName: user.name });
+          } else if (l.reason === 'PERDA') {
+            await consumeLots(m, l.productId, -l.difference, false);
+            await logMovement(m, { id: l.productId, name: l.productName }, 'PERDA', l.difference, l.counted, { unitCost: Number(pr.costPrice), note: 'Perda apanhada no inventário: ' + l.note, userName: user.name });
+          } else {
+            await syncLots(m, l.productId, l.difference, Number(pr.costPrice), 'INVENTARIO');
+            await logMovement(m, { id: l.productId, name: l.productName }, 'INVENTARIO', l.difference, l.counted, { note: 'Correção de inventário' + (l.reason === 'ENTRADA' ? ': entrada não registada' : ': contagem anterior errada') + (l.note ? ' — ' + l.note : ''), userName: user.name });
+          }
         }
       }
-      return { id: inv.id, createdAt: inv.createdAt, userName: user.name, totalDifference: totalDiff, valueDifference: Math.round(valueDiff * 100) / 100, lines };
+      return { id: inv.id, createdAt: inv.createdAt, userName: user.name, totalDifference: totalDiff, valueDifference: Math.round(valueDiff * 100) / 100, salesValue: r2(salesValue), lossValue: r2(lossValue), lines };
     });
   }
 

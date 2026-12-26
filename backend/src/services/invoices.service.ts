@@ -58,6 +58,67 @@ export class InvoicesService {
     private readonly dataSource: DataSource,
   ) {}
 
+  /**
+   * Resumo separado em 3 blocos, para hoje / 7 dias / 30 dias (hora de Luanda):
+   *  - SALDO: recargas e planos (Unitel, Africell, ZAP, DStv…)
+   *  - CANTINA: produtos vendidos por fatura + vendas feitas à mão apanhadas no inventário
+   *  - FATURAÇÃO: faturas emitidas e anuladas
+   */
+  async breakdown() {
+    const out: any = {};
+    const periods: Array<[string, string]> = [
+      ['today', `(now() AT TIME ZONE 'Africa/Luanda')::date`],
+      ['d7', `((now() AT TIME ZONE 'Africa/Luanda')::date - 6)`],
+      ['d30', `((now() AT TIME ZONE 'Africa/Luanda')::date - 29)`],
+    ];
+    for (const [key, from] of periods) {
+      const cond = `(i."createdAt" AT TIME ZONE 'Africa/Luanda')::date >= ${from} AND i."status" <> 'ANULADA'`;
+      const [bal] = await this.dataSource.query(
+        `SELECT COALESCE(SUM(ii."totalPrice"),0) AS "total", COUNT(DISTINCT i."id")::int AS "docs"
+           FROM "invoice_items" ii JOIN "invoices" i ON i."id" = ii."invoiceId"
+          WHERE ii."productId" IS NULL AND ${cond}`,
+      );
+      const [can] = await this.dataSource.query(
+        `SELECT COALESCE(SUM(ii."totalPrice"),0) AS "total",
+                COALESCE(SUM(ii."totalPrice" - COALESCE(ii."unitCost",0) * ii."quantity"),0) AS "profit",
+                COUNT(DISTINCT i."id")::int AS "docs"
+           FROM "invoice_items" ii JOIN "invoices" i ON i."id" = ii."invoiceId"
+          WHERE ii."productId" IS NOT NULL AND ${cond}`,
+      );
+      const [man] = await this.dataSource.query(
+        `SELECT COALESCE(SUM(-"quantity" * COALESCE("unitPrice",0)),0) AS "total",
+                COALESCE(SUM(-"quantity" * (COALESCE("unitPrice",0) - COALESCE("unitCost",0))),0) AS "profit"
+           FROM "stock_movements" s WHERE s."type" = 'VENDA_MANUAL' AND (s."createdAt" AT TIME ZONE 'Africa/Luanda')::date >= ${from}`,
+      );
+      const [loss] = await this.dataSource.query(
+        `SELECT COALESCE(SUM(-"quantity" * COALESCE("unitCost",0)),0) AS "total"
+           FROM "stock_movements" s WHERE s."type" = 'PERDA' AND (s."createdAt" AT TIME ZONE 'Africa/Luanda')::date >= ${from}`,
+      );
+      const [fat] = await this.dataSource.query(
+        `SELECT COUNT(*) FILTER (WHERE i."status" <> 'ANULADA')::int AS "issued",
+                COALESCE(SUM(i."total") FILTER (WHERE i."status" <> 'ANULADA'),0) AS "total",
+                COUNT(*) FILTER (WHERE i."status" = 'ANULADA')::int AS "voided",
+                COALESCE(SUM(i."total") FILTER (WHERE i."status" = 'ANULADA'),0) AS "voidedTotal"
+           FROM "invoices" i WHERE (i."createdAt" AT TIME ZONE 'Africa/Luanda')::date >= ${from}`,
+      );
+      const r2 = (v: any) => Math.round(Number(v) * 100) / 100;
+      out[key] = {
+        saldo: { total: r2(bal.total), docs: bal.docs },
+        cantina: {
+          invoiced: r2(can.total),
+          manual: r2(man.total),
+          total: r2(Number(can.total) + Number(man.total)),
+          profit: r2(Number(can.profit) + Number(man.profit)),
+          losses: r2(loss.total),
+          netProfit: r2(Number(can.profit) + Number(man.profit) - Number(loss.total)),
+          docs: can.docs,
+        },
+        faturacao: { issued: fat.issued, total: r2(fat.total), voided: fat.voided, voidedTotal: r2(fat.voidedTotal) },
+      };
+    }
+    return out;
+  }
+
   async findAll(user: User, salePointId?: string) {
     // Operadores só veem as faturas que eles próprios emitiram
     const where: any = user.role === UserRole.ADMIN ? (salePointId ? { salePoint: { id: salePointId } } : {}) : { createdById: user.id };

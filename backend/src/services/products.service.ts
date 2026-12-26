@@ -22,7 +22,7 @@ export async function logMovement(
   type: string,
   quantity: number,
   stockAfter: number,
-  extra: { unitCost?: number | null; supplier?: string | null; note?: string | null; invoiceId?: string | null; userName?: string | null } = {},
+  extra: { unitCost?: number | null; supplier?: string | null; note?: string | null; invoiceId?: string | null; userName?: string | null; unitPrice?: number | null } = {},
 ) {
   await m.save(
     StockMovement,
@@ -33,6 +33,7 @@ export async function logMovement(
       quantity,
       stockAfter,
       unitCost: extra.unitCost ?? null,
+      unitPrice: extra.unitPrice ?? null,
       supplier: extra.supplier ?? null,
       note: extra.note ?? null,
       invoiceId: extra.invoiceId ?? null,
@@ -249,6 +250,10 @@ export class ProductsService implements OnModuleInit {
              COALESCE(SUM(ii."totalPrice" - COALESCE(ii."unitCost",0) * ii."quantity"),0) AS "profit"
       FROM "invoice_items" ii JOIN "invoices" i ON i."id" = ii."invoiceId"
       WHERE ii."productId" IS NOT NULL AND i."status" <> 'ANULADA' AND i."createdAt" >= now() - interval '30 days'`);
+    const [ms] = await this.ds.query(`
+      SELECT COALESCE(SUM(-"quantity" * COALESCE("unitPrice",0)),0) AS "revenue",
+             COALESCE(SUM(-"quantity" * (COALESCE("unitPrice",0) - COALESCE("unitCost",0))),0) AS "profit"
+      FROM "stock_movements" WHERE "type" = 'VENDA_MANUAL' AND "createdAt" >= now() - interval '30 days'`);
     const [l] = await this.ds.query(`
       SELECT COALESCE(SUM(-"quantity" * COALESCE("unitCost",0)),0) AS "loss"
       FROM "stock_movements" WHERE "type" = 'PERDA' AND "createdAt" >= now() - interval '30 days'`);
@@ -256,7 +261,7 @@ export class ProductsService implements OnModuleInit {
       SELECT COUNT(DISTINCT lt."productId") AS "n" FROM "stock_lots" lt JOIN "products" p ON p."id" = lt."productId"
       WHERE p."isActive" = true AND lt."remaining" > 0 AND lt."expiryDate" IS NOT NULL AND lt."expiryDate" <= (CURRENT_DATE + 15)`);
     const insights = await this.insights();
-    const profit = Number(p.profit);
+    const profit = Number(p.profit) + Number(ms.profit);
     const loss = Number(l.loss);
     return {
       stockValueCost: Number(s.valueCost),
@@ -268,7 +273,8 @@ export class ProductsService implements OnModuleInit {
       lowMarginCount: Number(s.lowMargin),
       expiringCount: Number(e.n),
       stalledCount: insights.filter((x) => x.stalled).length,
-      revenue30d: Number(p.revenue),
+      revenue30d: Number(p.revenue) + Number(ms.revenue),
+      manualSales30d: Number(ms.revenue),
       profit30d: profit,
       loss30d: r2(loss),
       netProfit30d: r2(profit - loss),
@@ -284,13 +290,17 @@ export class ProductsService implements OnModuleInit {
     const sales = await this.ds.query(`
       SELECT ii."productId", COALESCE(SUM(ii."quantity") FILTER (WHERE i."createdAt" >= now() - interval '30 days'),0) AS "q30", MAX(i."createdAt") AS "last"
       FROM "invoice_items" ii JOIN "invoices" i ON i."id" = ii."invoiceId"
-      WHERE ii."productId" IS NOT NULL AND i."status" <> 'ANULADA' GROUP BY ii."productId"`);
+      WHERE ii."productId" IS NOT NULL AND i."status" <> 'ANULADA' GROUP BY ii."productId"
+      UNION ALL
+      SELECT "productId", COALESCE(SUM(-"quantity") FILTER (WHERE "createdAt" >= now() - interval '30 days'),0), MAX("createdAt")
+      FROM "stock_movements" WHERE "type" = 'VENDA_MANUAL' GROUP BY "productId"`);
     const exp = await this.ds.query(`SELECT "productId", MIN("expiryDate")::text AS "next" FROM "stock_lots" WHERE "remaining" > 0 AND "expiryDate" IS NOT NULL GROUP BY "productId"`);
     const now = Date.now();
     const today = new Date(new Date().toISOString().slice(0, 10)).getTime();
     return prods.map((p: any) => {
       const sd = sold.find((x: any) => x.productId === p.id);
-      const sl = sales.find((x: any) => x.productId === p.id);
+      const sls = sales.filter((x: any) => x.productId === p.id);
+      const sl = sls.length ? { q30: sls.reduce((a: number, x: any) => a + Number(x.q30), 0), last: sls.map((x: any) => x.last).filter(Boolean).sort((a: any, b: any) => new Date(a).getTime() - new Date(b).getTime()).pop() ?? null } : undefined;
       const ex = exp.find((x: any) => x.productId === p.id);
       const stock = Number(p.stock);
       const ageDays = Math.max((now - new Date(p.createdAt).getTime()) / DAY, 1);
