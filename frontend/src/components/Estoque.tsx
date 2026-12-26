@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Package, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Package, ChevronDown, ChevronUp, AlertTriangle, RefreshCw } from "lucide-react";
 import { InventoryRecord, ProductInsight, ProductRecord, ProductsSummary, StockMovementRecord } from "../types";
 import { UNIT_LABEL, UNIT_SHORT, fmtQty, isDecimalUnit } from "../utils/units";
 
@@ -12,6 +12,7 @@ interface Props {
   onEntry: (id: string, d: any) => Promise<void>;
   onAdjust: (id: string, newStock: number, reason: string) => Promise<void>;
   onLoss: (id: string, d: any) => Promise<void>;
+  onRefresh: () => Promise<void> | void;
   insights: ProductInsight[];
   loadMovements: (id: string) => Promise<StockMovementRecord[]>;
 }
@@ -60,9 +61,21 @@ const ProfitBox: React.FC<{ cost: number; sale: number; unit: string; stock?: nu
   );
 };
 
-export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCreate, onUpdate, onEntry, onAdjust, onLoss, insights, loadMovements }) => {
+export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCreate, onUpdate, onEntry, onAdjust, onLoss, onRefresh, insights, loadMovements }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(() => new Date());
+  // a hora de actualização muda sempre que chegam números novos do servidor
+  useEffect(() => setUpdatedAt(new Date()), [summary, products]);
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const [sel, setSel] = useState<string | null>(null);
   const [mode, setMode] = useState<"entry" | "adjust" | "edit" | "moves" | "loss">("entry");
   const [moves, setMoves] = useState<StockMovementRecord[]>([]);
@@ -144,7 +157,10 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
               <div className="bg-slate-900 border-2 border-slate-700 rounded-xl p-3 text-center">
                 <div className="text-[10px] font-bold text-slate-300 uppercase">Valor do stock ao custo</div>
                 <div className="text-2xl font-black text-white">{kz(summary.stockValueCost)}</div>
-                <div className="text-[10px] text-slate-400">dinheiro investido na mercadoria que tens agora</div>
+                <div className="text-[10px] text-slate-400">stock actual (soma de quantidade × custo médio), já com as entradas, vendas e correções</div>
+                <button type="button" onClick={refresh} disabled={refreshing} className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-200 bg-slate-700 rounded-lg px-3 py-1.5 disabled:opacity-50">
+                  <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} /> Atualizar · {updatedAt.toLocaleTimeString("pt-AO", { hour: "2-digit", minute: "2-digit" })}
+                </button>
               </div>
               <div className="bg-emerald-50 border-2 border-emerald-300 rounded-xl p-3 text-center">
                 <div className="text-[10px] font-bold text-emerald-700 uppercase">Lucro esperado do stock actual</div>
