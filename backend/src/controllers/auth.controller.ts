@@ -19,6 +19,12 @@ export class AuthController {
   }
 
   @Public()
+  @Post('recover')
+  recover(@Body() body: any) {
+    return this.users.recoverAdmin(body);
+  }
+
+  @Public()
   @Post('login')
   login(@Body() body: { username: string; password: string }) {
     return this.users.login(body?.username, body?.password);
