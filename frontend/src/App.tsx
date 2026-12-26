@@ -956,6 +956,7 @@ export default function App() {
           onEntry={handleProductEntry}
           onAdjust={handleAdjustStock}
           onLoss={handleProductLoss}
+          onRefresh={loadAll}
           insights={productInsights}
           loadMovements={loadMovements}
         />
