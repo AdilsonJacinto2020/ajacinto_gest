@@ -186,6 +186,7 @@ export interface ProductsSummary {
   revenue30d: number;
   profit30d: number;
   loss30d: number;
+  manualSales30d?: number;
   netProfit30d: number;
 }
 
@@ -193,7 +194,7 @@ export interface StockMovementRecord {
   id: string;
   productId: string;
   productName: string;
-  type: "ENTRADA" | "VENDA" | "ANULACAO" | "PERDA" | "AJUSTE" | "INVENTARIO";
+  type: "ENTRADA" | "VENDA" | "ANULACAO" | "VENDA_MANUAL" | "PERDA" | "AJUSTE" | "INVENTARIO";
   quantity: number;
   stockAfter: number;
   unitCost: number | null;
@@ -218,7 +219,28 @@ export interface InventoryResult {
   userName: string;
   totalDifference: number;
   valueDifference: number;
-  lines: Array<{ productId: string; productName: string; expected: number; counted: number; difference: number }>;
+  salesValue?: number;
+  lossValue?: number;
+  lines: Array<{ productId: string; productName: string; expected: number; counted: number; difference: number; reason?: string | null; note?: string | null }>;
+}
+
+export interface InventoryLineInput {
+  productId: string;
+  counted: number;
+  reason?: string; // VENDA | PERDA (faltas) · ENTRADA | ERRO (sobras)
+  lossKind?: string;
+  note?: string;
+}
+
+export interface SalesBreakdownPeriod {
+  saldo: { total: number; docs: number };
+  cantina: { invoiced: number; manual: number; total: number; profit: number; losses: number; netProfit: number; docs: number };
+  faturacao: { issued: number; total: number; voided: number; voidedTotal: number };
+}
+export interface SalesBreakdown {
+  today: SalesBreakdownPeriod;
+  d7: SalesBreakdownPeriod;
+  d30: SalesBreakdownPeriod;
 }
 
 export interface InventoryRecord extends InventoryResult {
