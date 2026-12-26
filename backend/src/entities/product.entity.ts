@@ -98,7 +98,7 @@ export class StockMovement {
   productName: string;
 
   @Column()
-  type: string; // ENTRADA | VENDA | ANULACAO | PERDA | AJUSTE | INVENTARIO
+  type: string; // ENTRADA | VENDA | VENDA_MANUAL | ANULACAO | PERDA | AJUSTE | INVENTARIO
 
   @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   quantity: number; // com sinal: +entra, −sai
@@ -108,6 +108,10 @@ export class StockMovement {
 
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: num })
   unitCost: number | null;
+
+  /** Preço de venda (só nas vendas feitas à mão, apanhadas no inventário) */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: num })
+  unitPrice: number | null;
 
   @Column({ type: 'varchar', nullable: true })
   supplier: string | null;
@@ -171,4 +175,11 @@ export class InventoryLine {
 
   @Column({ type: 'decimal', precision: 12, scale: 3, transformer: num })
   difference: number;
+
+  /** Motivo da correcção: VENDA (venda não registada) | PERDA | ENTRADA (entrada não registada) | ERRO (contagem errada) */
+  @Column({ type: 'varchar', nullable: true })
+  reason: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  note: string | null;
 }
