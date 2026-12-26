@@ -18,7 +18,7 @@ interface Props {
 
 const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const inp = "border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white w-full";
-const MV: Record<string, string> = { ENTRADA: "Entrada", VENDA: "Venda", ANULACAO: "Anulação", PERDA: "Perda", AJUSTE: "Ajuste", INVENTARIO: "Inventário" };
+const MV: Record<string, string> = { ENTRADA: "Entrada", VENDA: "Venda", ANULACAO: "Anulação", VENDA_MANUAL: "Venda à mão", PERDA: "Perda", AJUSTE: "Ajuste", INVENTARIO: "Inventário" };
 const MIN_MARGIN = 15; // abaixo disto (em %) avisa a vermelho
 const UNIT_ORDER = ["UN", "KG", "LT", "CX", "SC"];
 const LOSS_KINDS: Array<[string, string]> = [["VALIDADE", "Fora de validade"], ["ESTRAGADO", "Estragado"], ["ROUBO", "Roubo / extravio"], ["OUTRO", "Outro"]];
@@ -171,6 +171,40 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
               )}
             </div>
           )}
+
+          {(() => {
+            const rows = products.filter((p) => p.isActive).map((p) => {
+              const q = Math.max(p.stock, 0);
+              return { p, vc: q * (p.costPrice ?? 0), vs: q * p.salePrice };
+            });
+            if (rows.length === 0) return null;
+            const tc = rows.reduce((a, r) => a + r.vc, 0);
+            const ts = rows.reduce((a, r) => a + r.vs, 0);
+            return (
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase">Valor do inventário</span>
+                  <span className="text-sm font-black">{kz(tc)}</span>
+                </div>
+                <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 px-3 py-1.5 text-[10px] font-bold text-slate-500 uppercase bg-slate-50">
+                  <span>Produto</span><span className="text-right">Ao custo</span><span className="text-right">À venda</span>
+                </div>
+                {rows.map(({ p, vc, vs }) => (
+                  <div key={p.id} className="grid grid-cols-[1fr_auto_auto] gap-x-3 px-3 py-1.5 text-xs border-t border-slate-100 items-center">
+                    <span className="text-slate-800">
+                      {p.name}
+                      <span className="block text-[10px] text-slate-500">{fmtQty(p.stock, p.unit)} × {kz(p.costPrice ?? 0)}</span>
+                    </span>
+                    <span className="text-right font-semibold text-slate-900">{kz(vc)}</span>
+                    <span className="text-right text-slate-600">{kz(vs)}</span>
+                  </div>
+                ))}
+                <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 px-3 py-2 text-xs border-t-2 border-slate-300 bg-slate-50 font-black">
+                  <span>TOTAL</span><span className="text-right">{kz(tc)}</span><span className="text-right text-emerald-700">{kz(ts)}</span>
+                </div>
+              </div>
+            );
+          })()}
 
           {alerts.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 space-y-0.5">
