@@ -12,6 +12,12 @@ export class InvoicesController {
     return this.invoicesService.findAll(req.user, salePointId);
   }
 
+  @AdminOnly()
+  @Get('breakdown')
+  async breakdown() {
+    return this.invoicesService.breakdown();
+  }
+
   @Post()
   async createInvoice(
     @Body()
