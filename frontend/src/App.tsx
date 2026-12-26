@@ -13,6 +13,8 @@ import {
   ProductRecord,
   ProductsSummary,
   ProductInsight,
+  InventoryLineInput,
+  SalesBreakdown,
   StockMovementRecord,
   InventoryStatus,
   InventoryResult,
@@ -28,6 +30,7 @@ import { PainelOperador } from "./components/PainelOperador";
 import { Estoque } from "./components/Estoque";
 import { round3 } from "./utils/units";
 import { Inventario } from "./components/Inventario";
+import { ResumoVendas } from "./components/ResumoVendas";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
 import { PointShiftManager } from "./components/PointShiftManager";
@@ -97,6 +100,7 @@ export default function App() {
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [productsSummary, setProductsSummary] = useState<ProductsSummary | null>(null);
   const [productInsights, setProductInsights] = useState<ProductInsight[]>([]);
+  const [breakdown, setBreakdown] = useState<SalesBreakdown | null>(null);
   const [inventories, setInventories] = useState<InventoryRecord[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<InventoryStatus | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -166,7 +170,7 @@ export default function App() {
     if (!me) return;
     const admin = me.role === "ADMIN";
     try {
-      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus, pins] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus, bdown, pins] = await Promise.all([
         api<SalePointState[]>("/points"),
         admin ? api<WalletState[]>("/wallets") : Promise.resolve([] as WalletState[]),
         admin ? api<TransferRecord[]>("/transfers") : Promise.resolve([] as TransferRecord[]),
@@ -180,11 +184,13 @@ export default function App() {
         admin ? api<ProductsSummary>("/products/summary").catch(() => null) : Promise.resolve(null),
         admin ? api<InventoryRecord[]>("/inventory").catch(() => [] as InventoryRecord[]) : Promise.resolve([] as InventoryRecord[]),
         api<InventoryStatus>("/inventory/status").catch(() => null),
+        admin ? api<SalesBreakdown>("/invoices/breakdown").catch(() => null) : Promise.resolve(null),
         admin ? api<ProductInsight[]>("/products/insights").catch(() => [] as ProductInsight[]) : Promise.resolve([] as ProductInsight[]),
       ]);
       setProducts(prods);
       setProductsSummary(psum);
       setProductInsights(pins);
+      setBreakdown(bdown);
       setInventories(invList);
       setInventoryStatus(invStatus);
       setWhatsapp(cfg.whatsappNumber || "");
@@ -375,11 +381,11 @@ export default function App() {
   };
   const loadMovements = (id: string) => api<StockMovementRecord[]>(`/products/movements?productId=${id}`);
 
-  const handleInventory = async (lines: Array<{ productId: string; counted: number }>, notes: string): Promise<InventoryResult | null> => {
+  const handleInventory = async (lines: InventoryLineInput[], notes: string): Promise<InventoryResult | null> => {
     try {
       const r = await api<InventoryResult>("/inventory", { body: { lines, notes } });
       await loadAll();
-      showToast("Inventário guardado", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference}.`, r.totalDifference === 0 ? "success" : "info");
+      showToast("Correção de inventário guardada", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference}. Vendas à mão: ${Math.round(r.salesValue ?? 0).toLocaleString("pt-AO")} Kz · perdas: ${Math.round(r.lossValue ?? 0).toLocaleString("pt-AO")} Kz.`, r.totalDifference === 0 ? "success" : "info");
       return r;
     } catch (e) {
       fail("Não foi possível guardar o inventário", e);
@@ -827,6 +833,8 @@ export default function App() {
             </button>
           </div>
         )}
+
+        {isAdmin && breakdown && <ResumoVendas data={breakdown} />}
 
         {(isAdmin || me.canSellProducts) && products.length > 0 && (
           <Inventario
