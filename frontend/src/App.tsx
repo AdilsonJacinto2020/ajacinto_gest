@@ -54,8 +54,11 @@ const fmtDate = (v?: string) => {
   return Number.isNaN(d.getTime()) ? v : d.toLocaleString("pt-AO");
 };
 
+type AppTab = "vender" | "caixa" | "stock" | "faturas" | "gestao";
+
 export default function App() {
   const [activeOperator, setActiveOperator] = useState<TabId>("UNITEL");
+  const [tab, setTab] = useState<AppTab>("vender");
   const [catalog] = useState<CatalogItem[]>(INITIAL_PRODUCTS);
 
   // Os dados vêm SEMPRE da base de dados, através do servidor.
@@ -249,6 +252,24 @@ export default function App() {
         ...(me?.canSellBalance ? (["UNITEL", "AFRICELL", "ZAP", "DSTV"] as TabId[]) : []),
         ...(me?.canSellProducts ? (["PRODUTOS"] as TabId[]) : []),
       ];
+  // Separadores: o administrador abre em Gestão, o operador em Vender
+  const tabs: Array<{ id: AppTab; label: string; icon: string; badge?: boolean }> = isAdmin
+    ? [
+        { id: "vender", label: "Vender", icon: "🛒" },
+        { id: "caixa", label: "Caixa", icon: "💵" },
+        { id: "stock", label: "Stock", icon: "📦", badge: !!inventoryStatus?.due },
+        { id: "faturas", label: "Faturas", icon: "🧾" },
+        { id: "gestao", label: "Gestão", icon: "⚙️" },
+      ]
+    : [
+        { id: "vender", label: "Vender", icon: "🛒" },
+        { id: "caixa", label: "Turno", icon: "💵" },
+        ...(me?.canSellProducts ? [{ id: "stock" as AppTab, label: "Stock", icon: "📦", badge: !!inventoryStatus?.due }] : []),
+      ];
+  useEffect(() => {
+    if (me) setTab(me.role === "ADMIN" ? "gestao" : "vender");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.id]);
   useEffect(() => {
     if (me && allowedTabs.length > 0 && !allowedTabs.includes(activeOperator)) setActiveOperator(allowedTabs[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -785,7 +806,7 @@ export default function App() {
 
 
   return (
-    <main className="min-h-screen pb-12">
+    <main className="min-h-screen">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -818,7 +839,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 pt-4 space-y-4">
+      <div className="max-w-7xl mx-auto px-4 pt-4 pb-24 space-y-4">
         {offline && (
           <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl p-3.5 text-xs space-y-2">
             <p className="font-bold">⚠️ Sem ligação à base de dados. Nada do que fizer agora será guardado.</p>
@@ -834,120 +855,128 @@ export default function App() {
           </div>
         )}
 
-        {isAdmin && breakdown && <ResumoVendas data={breakdown} />}
-
-        {(isAdmin || me.canSellProducts) && products.length > 0 && (
-          <Inventario
-            status={inventoryStatus}
-            products={products}
-            whatsapp={whatsapp}
-            open={inventoryOpen}
-            onToggle={() => setInventoryOpen((v) => !v)}
-            onSubmit={handleInventory}
-          />
-        )}
-
-        {!isAdmin ? (
-          <PainelOperador
-            userName={me.name}
-            point={points[0]}
-            shift={myShift}
-            invoices={invoices}
-            onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
-            onClose={(pid, declared) => handleCloseShift(pid, declared)}
-            onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
-          />
-        ) : points.length > 0 ? (
-          <PointShiftManager
-            points={points}
-            wallets={wallets}
-            transfers={transfers}
-            adjustments={adjustments}
-            invoices={invoices}
-            activePointId={activePointId}
-            onSelectPoint={setActivePointId}
-            onOpenShift={handleOpenShift}
-            onCloseShift={handleCloseShift}
-            onTransferBalance={handleTransferBalance}
-            onCreatePoint={handleCreatePoint}
-            onUpdatePoint={handleUpdatePoint}
-            onAddExpense={handleAddExpense}
-            onAdjustPointBalance={handleAdjustPointBalance}
-            onAdjustWalletBalance={handleAdjustWalletBalance}
-            onResetSystemData={handleResetSystemData}
-            onNotify={showToast}
-            onVoidInvoice={handleVoidInvoice}
-          />
-        ) : (
-          !offline && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
-              {loaded ? "Ainda não há pontos de venda na base de dados." : "A carregar dados da base de dados…"}
+        {/* ===== VENDER ===== */}
+        {tab === "vender" && (
+          <>
+          <div className="pt-2">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="font-bold text-slate-800 text-sm sm:text-base">
+                Catálogo de Recargas & Planos
+              </h3>
+              <span className="text-xs text-slate-500 font-medium">
+                Unitel • Africell • ZAP • DStv • Produtos
+              </span>
             </div>
-          )
-        )}
 
-        <div className="pt-2">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-              Catálogo de Recargas & Planos
-            </h3>
-            <span className="text-xs text-slate-500 font-medium">
-              Unitel • Africell • ZAP • DStv • Produtos
-            </span>
-          </div>
-
-          {allowedTabs.length === 0 ? (
-            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3 text-xs mb-3">
-              A sua conta ainda não tem permissão para vender. Fale com o administrador.
-            </div>
-          ) : (
-            <OperatorTabs
-              activeOperator={activeOperator}
-              onChange={(op) => setActiveOperator(op)}
-              allowed={allowedTabs}
-            />
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-8">
-            {activeOperator === "PRODUTOS" ? (
-              <ProdutosVenda products={products} isAdmin={isAdmin} onAdd={handleAddProduct} />
+            {allowedTabs.length === 0 ? (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3 text-xs mb-3">
+                A sua conta ainda não tem permissão para vender. Fale com o administrador.
+              </div>
             ) : (
-              <ProductCatalog
-                products={currentProducts}
-                onAddToCart={handleAddToCart}
+              <OperatorTabs
+                activeOperator={activeOperator}
+                onChange={(op) => setActiveOperator(op)}
+                allowed={allowedTabs}
               />
             )}
           </div>
 
-          <div className="lg:col-span-4 lg:sticky lg:top-20">
-            <CartDrawer
-              cart={cart}
-              clientName={clientName}
-              clientNif={clientNif}
-              clientPhone={clientPhone}
-              paymentMethod={paymentMethod}
-              notes={invoiceNotes}
-              onNotesChange={setInvoiceNotes}
-              onUpdateQuantity={handleUpdateQuantity}
-              onSetQuantity={(id, q) => setCart((prev) => prev.map((it) => (it.id === id ? { ...it, quantity: Number.isFinite(q) ? Math.round(q * 1000) / 1000 : 0 } : it)))}
-              onUpdateRecipient={handleUpdateRecipient}
-              onRemoveItem={handleRemoveItem}
-              onClientNameChange={setClientName}
-              onClientNifChange={setClientNif}
-              onClientPhoneChange={setClientPhone}
-              onPaymentMethodChange={setPaymentMethod}
-              onCheckout={handleCheckout}
-            />
-          </div>
-        </div>
-      </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-8">
+              {activeOperator === "PRODUTOS" ? (
+                <ProdutosVenda products={products} isAdmin={isAdmin} onAdd={handleAddProduct} />
+              ) : (
+                <ProductCatalog
+                  products={currentProducts}
+                  onAddToCart={handleAddToCart}
+                />
+              )}
+            </div>
 
-      {isAdmin && (
-      <div className="max-w-7xl mx-auto px-4 pt-5 space-y-3">
-        <Operadores users={users} points={points} onCreate={handleCreateUser} onUpdate={handleUpdateUser} />
-        <Estoque
+            <div className="lg:col-span-4 lg:sticky lg:top-20">
+              <CartDrawer
+                cart={cart}
+                clientName={clientName}
+                clientNif={clientNif}
+                clientPhone={clientPhone}
+                paymentMethod={paymentMethod}
+                notes={invoiceNotes}
+                onNotesChange={setInvoiceNotes}
+                onUpdateQuantity={handleUpdateQuantity}
+                onSetQuantity={(id, q) => setCart((prev) => prev.map((it) => (it.id === id ? { ...it, quantity: Number.isFinite(q) ? Math.round(q * 1000) / 1000 : 0 } : it)))}
+                onUpdateRecipient={handleUpdateRecipient}
+                onRemoveItem={handleRemoveItem}
+                onClientNameChange={setClientName}
+                onClientNifChange={setClientNif}
+                onClientPhoneChange={setClientPhone}
+                onPaymentMethodChange={setPaymentMethod}
+                onCheckout={handleCheckout}
+              />
+            </div>
+          </div>
+          </>
+        )}
+
+        {/* ===== CAIXA / TURNO ===== */}
+        {tab === "caixa" && (
+          <>
+          {!isAdmin ? (
+            <PainelOperador
+              userName={me.name}
+              point={points[0]}
+              shift={myShift}
+              invoices={invoices}
+              onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
+              onClose={(pid, declared) => handleCloseShift(pid, declared)}
+              onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
+            />
+          ) : points.length > 0 ? (
+            <PointShiftManager
+              view="caixa"
+              points={points}
+              wallets={wallets}
+              transfers={transfers}
+              adjustments={adjustments}
+              invoices={invoices}
+              activePointId={activePointId}
+              onSelectPoint={setActivePointId}
+              onOpenShift={handleOpenShift}
+              onCloseShift={handleCloseShift}
+              onTransferBalance={handleTransferBalance}
+              onCreatePoint={handleCreatePoint}
+              onUpdatePoint={handleUpdatePoint}
+              onAddExpense={handleAddExpense}
+              onAdjustPointBalance={handleAdjustPointBalance}
+              onAdjustWalletBalance={handleAdjustWalletBalance}
+              onResetSystemData={handleResetSystemData}
+              onNotify={showToast}
+              onVoidInvoice={handleVoidInvoice}
+            />
+          ) : (
+            !offline && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
+                {loaded ? "Ainda não há pontos de venda na base de dados." : "A carregar dados da base de dados…"}
+              </div>
+            )
+          )}
+          </>
+        )}
+
+        {/* ===== STOCK ===== */}
+        {tab === "stock" && (
+          <>
+          {(isAdmin || me.canSellProducts) && products.length > 0 && (
+            <Inventario
+              status={inventoryStatus}
+              products={products}
+              whatsapp={whatsapp}
+              open={inventoryOpen}
+              onToggle={() => setInventoryOpen((v) => !v)}
+              onSubmit={handleInventory}
+            />
+          )}
+            {isAdmin && (
+              <Estoque
           products={products}
           summary={productsSummary}
           inventories={inventories}
@@ -960,16 +989,136 @@ export default function App() {
           insights={productInsights}
           loadMovements={loadMovements}
         />
-        <DefinicoesFatura footer={invoiceFooter} whatsapp={whatsapp} onSave={handleSaveFooter} />
-        <Investimentos
+            )}
+          </>
+        )}
+
+        {/* ===== FATURAS (só administrador) ===== */}
+        {tab === "faturas" && isAdmin && (
+          <>
+          {!isAdmin ? (
+            <PainelOperador
+              userName={me.name}
+              point={points[0]}
+              shift={myShift}
+              invoices={invoices}
+              onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
+              onClose={(pid, declared) => handleCloseShift(pid, declared)}
+              onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
+            />
+          ) : points.length > 0 ? (
+            <PointShiftManager
+              view="faturas"
+              points={points}
+              wallets={wallets}
+              transfers={transfers}
+              adjustments={adjustments}
+              invoices={invoices}
+              activePointId={activePointId}
+              onSelectPoint={setActivePointId}
+              onOpenShift={handleOpenShift}
+              onCloseShift={handleCloseShift}
+              onTransferBalance={handleTransferBalance}
+              onCreatePoint={handleCreatePoint}
+              onUpdatePoint={handleUpdatePoint}
+              onAddExpense={handleAddExpense}
+              onAdjustPointBalance={handleAdjustPointBalance}
+              onAdjustWalletBalance={handleAdjustWalletBalance}
+              onResetSystemData={handleResetSystemData}
+              onNotify={showToast}
+              onVoidInvoice={handleVoidInvoice}
+            />
+          ) : (
+            !offline && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
+                {loaded ? "Ainda não há pontos de venda na base de dados." : "A carregar dados da base de dados…"}
+              </div>
+            )
+          )}
+          </>
+        )}
+
+        {/* ===== GESTÃO (só administrador) ===== */}
+        {tab === "gestao" && isAdmin && (
+          <>
+            {breakdown && <ResumoVendas data={breakdown} />}
+            <Operadores users={users} points={points} onCreate={handleCreateUser} onUpdate={handleUpdateUser} />
+            <DefinicoesFatura footer={invoiceFooter} whatsapp={whatsapp} onSave={handleSaveFooter} />
+            <Investimentos
           investments={investments}
           wallets={wallets}
           points={points}
           onCreate={handleCreateInvestment}
           onMovement={handleInvestmentMovement}
         />
+            <div className="border-2 border-rose-200 bg-rose-50 rounded-2xl p-3 space-y-2">
+              <div className="text-xs font-black uppercase text-rose-800">Zona de perigo</div>
+              <p className="text-[11px] text-rose-800">Reiniciar dados apaga faturas, movimentos e zera saldos. Só use antes de começar a faturar a sério.</p>
+           {!isAdmin ? (
+             <PainelOperador
+               userName={me.name}
+               point={points[0]}
+               shift={myShift}
+               invoices={invoices}
+               onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
+               onClose={(pid, declared) => handleCloseShift(pid, declared)}
+               onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
+             />
+           ) : points.length > 0 ? (
+             <PointShiftManager
+               view="perigo"
+               points={points}
+               wallets={wallets}
+               transfers={transfers}
+               adjustments={adjustments}
+               invoices={invoices}
+               activePointId={activePointId}
+               onSelectPoint={setActivePointId}
+               onOpenShift={handleOpenShift}
+               onCloseShift={handleCloseShift}
+               onTransferBalance={handleTransferBalance}
+               onCreatePoint={handleCreatePoint}
+               onUpdatePoint={handleUpdatePoint}
+               onAddExpense={handleAddExpense}
+               onAdjustPointBalance={handleAdjustPointBalance}
+               onAdjustWalletBalance={handleAdjustWalletBalance}
+               onResetSystemData={handleResetSystemData}
+               onNotify={showToast}
+               onVoidInvoice={handleVoidInvoice}
+             />
+           ) : (
+             !offline && (
+               <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
+                 {loaded ? "Ainda não há pontos de venda na base de dados." : "A carregar dados da base de dados…"}
+               </div>
+             )
+           )}
+            </div>
+          </>
+        )}
       </div>
-      )}
+
+      {/* Barra de separadores */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-2px_8px_rgba(0,0,0,0.05)]">
+        <div className="max-w-7xl mx-auto grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setTab(t.id);
+                window.scrollTo({ top: 0 });
+              }}
+              className={`relative py-2.5 flex flex-col items-center gap-0.5 text-[11px] font-bold ${tab === t.id ? "text-slate-900" : "text-slate-400"}`}
+            >
+              <span className="text-lg leading-none">{t.icon}</span>
+              {t.label}
+              {tab === t.id && <span className="absolute top-0 inset-x-6 h-0.5 bg-slate-900 rounded-full" />}
+              {t.badge && <span className="absolute top-1.5 right-[28%] w-2.5 h-2.5 rounded-full bg-rose-500" />}
+            </button>
+          ))}
+        </div>
+      </nav>
 
       {thermalData && (
         <ThermalReceipt
