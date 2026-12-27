@@ -54,6 +54,12 @@ export class ProductsController {
   }
 
   @AdminOnly()
+  @Post(':id/convert')
+  convert(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    return this.svc.convertUnit(id, body, req.user);
+  }
+
+  @AdminOnly()
   @Post(':id/adjust')
   adjust(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     return this.svc.adjust(id, body, req.user);
