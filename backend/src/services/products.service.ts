@@ -183,6 +183,41 @@ export class ProductsService implements OnModuleInit {
     });
   }
 
+  /**
+   * Muda a unidade de um produto, convertendo stock, custo, lotes e stock mínimo.
+   * Ex.: garrafas de 5 L → litros: factor 5 → 3 garrafas viram 15 L e o custo por garrafa passa a custo por litro.
+   */
+  async convertUnit(id: string, b: any, user: User) {
+    if (!UUID.test(String(id))) throw new NotFoundException('Produto não encontrado.');
+    const unit = unitOf(b?.unit);
+    const factor = intOf(b?.factor);
+    const salePrice = r2(Number(String(b?.salePrice ?? '').replace(',', '.')));
+    if (!Number.isFinite(factor) || factor <= 0 || factor > 100000 || round3(factor) !== factor) throw new BadRequestException('Factor de conversão inválido (ex.: 5 se cada unidade antiga tem 5 litros).');
+    if (!Number.isFinite(salePrice) || salePrice <= 0) throw new BadRequestException('Indique o novo preço de venda por ' + unit + '.');
+    return this.ds.transaction(async (m) => {
+      const [p] = await m.query(`SELECT * FROM "products" WHERE "id" = $1 FOR UPDATE`, [id]);
+      if (!p) throw new NotFoundException('Produto não encontrado.');
+      if (p.unit === unit) throw new BadRequestException('O produto já está nessa unidade.');
+      const before = Number(p.stock);
+      if (before < 0) throw new BadRequestException('O stock está negativo. Corrija o stock antes de mudar a unidade.');
+      const newStock = round3(before * factor);
+      if (!validQty(newStock, unit, true)) throw new BadRequestException('Com este factor o stock não fica um número válido para a nova unidade.');
+      const newCost = r2(Number(p.costPrice) / factor);
+      const newLast = p.lastCost === null ? null : r2(Number(p.lastCost) / factor);
+      const newMin = round3(Number(p.minStock) * factor);
+      await m.query(
+        `UPDATE "products" SET "unit" = $1, "stock" = $2, "costPrice" = $3, "lastCost" = $4, "salePrice" = $5, "minStock" = $6, "updatedAt" = now() WHERE "id" = $7`,
+        [unit, newStock, newCost, newLast, salePrice, newMin, id],
+      );
+      await m.query(
+        `UPDATE "stock_lots" SET "quantity" = ROUND("quantity" * $1::numeric, 3), "remaining" = ROUND("remaining" * $1::numeric, 3), "unitCost" = ROUND("unitCost" / $1::numeric, 2) WHERE "productId" = $2`,
+        [factor, id],
+      );
+      await logMovement(m, p, 'AJUSTE', round3(newStock - before), newStock, { unitCost: newCost, note: `Conversão de unidade: 1 ${p.unit} = ${factor} ${unit}`, userName: user.name });
+      return { id, unit, stock: newStock, costPrice: newCost, salePrice };
+    });
+  }
+
   /** Perda (validade, estragado, roubo…): sai do stock e conta como prejuízo ao custo médio. */
   async loss(id: string, b: any, user: User) {
     if (!UUID.test(String(id))) throw new NotFoundException('Produto não encontrado.');
