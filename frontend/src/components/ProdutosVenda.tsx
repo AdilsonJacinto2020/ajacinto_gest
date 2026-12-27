@@ -19,7 +19,8 @@ export const ProdutosVenda: React.FC<Props> = ({ products, isAdmin, onAdd }) => 
   const addWeighed = (p: ProductRecord) => {
     const w = Number(String(weights[p.id] ?? "").replace(",", "."));
     if (!(w > 0)) return;
-    onAdd(p, Math.round(w * 1000) / 1000);
+    // litros vendem-se em ml: 250 ml = 0,250 L
+    onAdd(p, p.unit === "LT" ? Math.round(w) / 1000 : Math.round(w * 1000) / 1000);
     setWeights((s) => ({ ...s, [p.id]: "" }));
   };
 
@@ -67,10 +68,10 @@ export const ProdutosVenda: React.FC<Props> = ({ products, isAdmin, onAdd }) => 
                   <span className="shrink-0 flex items-center gap-1">
                     <input
                       type="number"
-                      min="0.001"
-                      step="0.001"
+                      min={p.unit === "LT" ? "1" : "0.001"}
+                      step={p.unit === "LT" ? "1" : "0.001"}
                       inputMode="decimal"
-                      placeholder={UNIT_SHORT[p.unit]}
+                      placeholder={p.unit === "LT" ? "ml" : UNIT_SHORT[p.unit]}
                       value={weights[p.id] ?? ""}
                       onChange={(e) => setWeights((s) => ({ ...s, [p.id]: e.target.value }))}
                       className="w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-sm text-right bg-white"

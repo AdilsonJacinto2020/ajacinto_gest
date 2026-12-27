@@ -12,6 +12,7 @@ interface Props {
   onEntry: (id: string, d: any) => Promise<void>;
   onAdjust: (id: string, newStock: number, reason: string) => Promise<void>;
   onLoss: (id: string, d: any) => Promise<void>;
+  onConvert: (id: string, d: any) => Promise<void>;
   onRefresh: () => Promise<void> | void;
   insights: ProductInsight[];
   loadMovements: (id: string) => Promise<StockMovementRecord[]>;
@@ -61,7 +62,7 @@ const ProfitBox: React.FC<{ cost: number; sale: number; unit: string; stock?: nu
   );
 };
 
-export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCreate, onUpdate, onEntry, onAdjust, onLoss, onRefresh, insights, loadMovements }) => {
+export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCreate, onUpdate, onEntry, onAdjust, onLoss, onConvert, onRefresh, insights, loadMovements }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -89,6 +90,10 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
   const [unit, setUnit] = useState("UN");
   const [expiry, setExpiry] = useState("");
   const [lossKind, setLossKind] = useState("VALIDADE");
+  const [cvUnit, setCvUnit] = useState("LT");
+  const [cvFactor, setCvFactor] = useState("");
+  const [cvPrice, setCvPrice] = useState("");
+  const [cvOpen, setCvOpen] = useState(false);
   // entrada / ajuste / edição
   const [qty, setQty] = useState("");
   const [uCost, setUCost] = useState("");
@@ -123,6 +128,9 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
     setNote("");
     setExpiry("");
     setLossKind("VALIDADE");
+    setCvOpen(false);
+    setCvFactor("");
+    setCvPrice("");
     setNewStock(String(p.stock));
     setEName(p.name);
     setEPrice(String(p.salePrice));
@@ -336,6 +344,37 @@ export const Estoque: React.FC<Props> = ({ products, summary, inventories, onCre
                   </button>
                   <button type="submit" disabled={busy} className="col-span-2 bg-slate-900 text-white text-sm font-bold rounded-xl py-2.5 disabled:opacity-50">Guardar</button>
                 </form>
+              )}
+              {sel === p.id && mode === "edit" && (
+                <div className="border border-slate-200 rounded-xl p-2.5 space-y-2 bg-slate-50">
+                  <button type="button" onClick={() => setCvOpen((v) => !v)} className="w-full text-left text-xs font-bold text-slate-700">
+                    {cvOpen ? "▾" : "▸"} Mudar a unidade (ex.: garrafas → litros)
+                  </button>
+                  {cvOpen && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!window.confirm(`Converter "${p.name}" de ${UNIT_SHORT[p.unit] ?? "un"} para ${UNIT_SHORT[cvUnit]}? O stock, o custo e o stock mínimo serão recalculados.`)) return;
+                        run(async () => { await onConvert(p.id, { unit: cvUnit, factor: cvFactor, salePrice: cvPrice }); setSel(null); });
+                      }}
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      <select className={inp} value={cvUnit} onChange={(e) => setCvUnit(e.target.value)}>
+                        {UNIT_ORDER.filter((u) => u !== p.unit).map((u) => <option key={u} value={u}>{UNIT_LABEL[u]}</option>)}
+                      </select>
+                      <input required className={inp} type="number" min="0.001" step="0.001" inputMode="decimal" placeholder={`1 ${UNIT_SHORT[p.unit] ?? "un"} = quantos ${UNIT_SHORT[cvUnit]}?`} value={cvFactor} onChange={(e) => setCvFactor(e.target.value)} />
+                      <input required className={inp + " col-span-2"} type="number" min="1" step="0.01" inputMode="decimal" placeholder={`Novo preço de venda por ${UNIT_SHORT[cvUnit]}`} value={cvPrice} onChange={(e) => setCvPrice(e.target.value)} />
+                      {Number(cvFactor) > 0 && (
+                        <div className="col-span-2 text-[11px] text-slate-700 space-y-0.5">
+                          <div>Stock: {fmtQty(p.stock, p.unit)} → <strong>{fmtQty(Math.round(p.stock * Number(cvFactor) * 1000) / 1000, cvUnit)}</strong></div>
+                          <div>Custo: {kz(p.costPrice ?? 0)}/{UNIT_SHORT[p.unit] ?? "un"} → <strong>{kz((p.costPrice ?? 0) / Number(cvFactor))}/{UNIT_SHORT[cvUnit]}</strong></div>
+                          {Number(cvPrice) > 0 && <ProfitBox cost={(p.costPrice ?? 0) / Number(cvFactor)} sale={Number(cvPrice)} unit={cvUnit} />}
+                        </div>
+                      )}
+                      <button type="submit" disabled={busy} className="col-span-2 bg-slate-900 text-white text-sm font-bold rounded-xl py-2.5 disabled:opacity-50">Converter unidade</button>
+                    </form>
+                  )}
+                </div>
               )}
               {sel === p.id && mode === "moves" && (
                 <div className="text-[11px] text-slate-600 space-y-0.5">

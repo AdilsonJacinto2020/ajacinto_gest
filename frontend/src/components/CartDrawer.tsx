@@ -108,14 +108,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200">
                         <input
                           type="number"
-                          min="0.001"
-                          step="0.001"
+                          min={item.unit === "LT" ? "1" : "0.001"}
+                          step={item.unit === "LT" ? "1" : "0.001"}
                           inputMode="decimal"
-                          defaultValue={item.quantity}
-                          onChange={(e) => onSetQuantity(item.id, Number(e.target.value))}
+                          defaultValue={item.unit === "LT" ? Math.round(item.quantity * 1000) : item.quantity}
+                          onChange={(e) => onSetQuantity(item.id, item.unit === "LT" ? Number(e.target.value) / 1000 : Number(e.target.value))}
                           className="w-16 text-xs font-bold text-right outline-none bg-transparent"
                         />
-                        <span className="text-xs font-bold text-slate-600">{UNIT_SHORT[item.unit || "KG"]}</span>
+                        <span className="text-xs font-bold text-slate-600">{item.unit === "LT" ? "ml" : UNIT_SHORT[item.unit || "KG"]}</span>
                       </div>
                     ) : (
                     <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-lg border border-slate-200">
