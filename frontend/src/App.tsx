@@ -391,6 +391,15 @@ export default function App() {
       fail("Não foi possível corrigir o stock", e);
     }
   };
+  const handleConvertProduct = async (id: string, d: any) => {
+    try {
+      await api(`/products/${id}/convert`, { body: d });
+      await loadAll();
+      showToast("Unidade alterada", "Stock, custo e preço foram convertidos.", "success");
+    } catch (e) {
+      fail("Não foi possível mudar a unidade", e);
+    }
+  };
   const handleProductLoss = async (id: string, d: any) => {
     try {
       await api(`/products/${id}/loss`, { body: d });
@@ -985,6 +994,7 @@ export default function App() {
           onEntry={handleProductEntry}
           onAdjust={handleAdjustStock}
           onLoss={handleProductLoss}
+          onConvert={handleConvertProduct}
           onRefresh={loadAll}
           insights={productInsights}
           loadMovements={loadMovements}
