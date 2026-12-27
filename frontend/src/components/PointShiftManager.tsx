@@ -49,6 +49,8 @@ interface PointShiftManagerProps {
   onResetSystemData?: () => void;
   onNotify?: (title: string, desc?: string, type?: "success" | "info" | "error") => void;
   onVoidInvoice?: (invoiceId: string, invoiceNumber: string) => void;
+  /** caixa = pontos, turnos e carteiras · faturas = lista de faturas e históricos · perigo = reiniciar dados */
+  view?: "caixa" | "faturas" | "perigo";
 }
 
 export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
@@ -70,6 +72,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
   onResetSystemData,
   onNotify,
   onVoidInvoice,
+  view = "caixa",
 }) => {
   const notify = (title: string, desc?: string, type: "success" | "info" | "error" = "info") => {
     if (onNotify) {
@@ -273,6 +276,8 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
 
   return (
     <div className="space-y-4">
+      {view === "caixa" && (
+      <>
       {/* CARD DO VALOR TOTAL CIRCULANTE CONSOLIDADO */}
       <div className="bg-slate-900 text-white rounded-3xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-800">
         <div>
@@ -293,17 +298,6 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => {
-              setResetConfirmationText("");
-              setShowResetConfirmModal(true);
-            }}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-rose-950/40 border border-slate-700 hover:border-rose-700/60 rounded-2xl text-xs font-medium text-slate-300 hover:text-rose-300 transition-colors"
-            title="Reiniciar/limpar dados e zerar saldos"
-          >
-            <RotateCcw size={13} className="text-rose-400" />
-            Reiniciar Dados
-          </button>
 
           <button
             onClick={() => handleOpenAdjust("POINT", activePoint.id)}
@@ -562,6 +556,9 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
         )}
       </div>
 
+      </>
+      )}
+
       {/* MODAL: CORREÇÃO / RETIFICAÇÃO DE SALDOS COM AUDITORIA */}
       {showAdjustModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -697,9 +694,9 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
       )}
 
       {/* MODAL: HISTÓRICOS COMPLETOS (VENDAS POR PONTO, AJUSTES E TRANSFERÊNCIAS) */}
-      {showHistoryModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[85vh] p-5 shadow-2xl flex flex-col">
+      {(showHistoryModal || view === "faturas") && view !== "perigo" && (
+        <div className={view === "faturas" ? "" : "fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"}>
+          <div className={view === "faturas" ? "bg-white rounded-3xl w-full p-4 border border-slate-200 flex flex-col" : "bg-white rounded-3xl w-full max-w-2xl max-h-[85vh] p-5 shadow-2xl flex flex-col"}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <History className="text-brand-600" size={20} />
@@ -707,13 +704,29 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                   Painel de Históricos & Rastreabilidade
                 </h4>
               </div>
+              {view !== "faturas" && (
               <button
                 onClick={() => setShowHistoryModal(false)}
                 className="text-slate-400 hover:text-slate-700 text-xs font-bold"
               >
                 ✕
               </button>
+              )}
             </div>
+
+            {view === "faturas" && points.length > 1 && (
+              <select
+                value={activePoint?.id ?? ""}
+                onChange={(e) => onSelectPoint(e.target.value)}
+                className="mt-3 border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white"
+              >
+                {points.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {/* Abas */}
             <div className="flex gap-2 pt-3 pb-2 border-b border-slate-100">
@@ -890,12 +903,14 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex justify-end">
+              {view !== "faturas" && (
               <button
                 onClick={() => setShowHistoryModal(false)}
                 className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800"
               >
                 Fechar
               </button>
+              )}
             </div>
           </div>
         </div>
@@ -1230,6 +1245,18 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {view === "perigo" && (
+        <button
+          onClick={() => {
+            setResetConfirmationText("");
+            setShowResetConfirmModal(true);
+          }}
+          className="w-full flex items-center justify-center gap-2 px-3 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl text-sm font-bold"
+        >
+          <RotateCcw size={15} /> Reiniciar Dados
+        </button>
       )}
 
       {/* MODAL: CONFIRMAÇÃO DE REINICIALIZAÇÃO GERAL DE DADOS */}
