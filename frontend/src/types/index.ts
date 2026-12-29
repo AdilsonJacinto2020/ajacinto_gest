@@ -246,3 +246,46 @@ export interface SalesBreakdown {
 export interface InventoryRecord extends InventoryResult {
   notes?: string | null;
 }
+
+
+// ===== Dinheiro (reserva, carteiras, postos, terceiros) =====
+export interface MoneyPlace {
+  key: string; // wallet:<id> | account:<id>
+  id: string;
+  name: string;
+  balance: number;
+  kind?: "RESERVA" | "POSTO" | "GUARDADO";
+  type?: string;
+}
+export interface MoneyOverview {
+  wallets: MoneyPlace[];
+  accounts: MoneyPlace[];
+  totals: { reserva: number; saldo: number; postos: number; stockCost: number; pointsCash: number; mine: number; guardado: number; withMe: number };
+}
+export interface MoneyEntryRecord {
+  id: string;
+  day: string;
+  fromName: string | null;
+  toName: string | null;
+  amount: number;
+  category: "TRANSFERENCIA" | "ENTRADA" | "SAIDA" | "ABERTURA" | "DEPOSITO_TERCEIRO" | "DEVOLUCAO_TERCEIRO";
+  note: string | null;
+  userName: string | null;
+  createdAt: string;
+}
+export interface ClosingPreview {
+  day: string;
+  places: Array<{ key: string; name: string; balance: number }>;
+  totals: MoneyOverview["totals"];
+  movements: { count: number; in: number; out: number };
+  sales: { saldo: number; cantina: number };
+  closed: { id: string; userName: string; createdAt: string; totalDifference: number } | null;
+}
+export interface ClosingRecord {
+  id: string;
+  day: string;
+  totalDifference: number;
+  note: string | null;
+  userName: string | null;
+  createdAt: string;
+}
