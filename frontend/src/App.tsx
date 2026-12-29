@@ -13,6 +13,10 @@ import {
   ProductRecord,
   ProductsSummary,
   ProductInsight,
+  MoneyOverview,
+  MoneyEntryRecord,
+  ClosingPreview,
+  ClosingRecord,
   InventoryLineInput,
   SalesBreakdown,
   StockMovementRecord,
@@ -31,6 +35,8 @@ import { Estoque } from "./components/Estoque";
 import { round3 } from "./utils/units";
 import { Inventario } from "./components/Inventario";
 import { ResumoVendas } from "./components/ResumoVendas";
+import { Inicio } from "./components/Inicio";
+import { Dinheiro } from "./components/Dinheiro";
 import { ProductCatalog } from "./components/ProductCatalog";
 import { CartDrawer } from "./components/CartDrawer";
 import { PointShiftManager } from "./components/PointShiftManager";
@@ -54,7 +60,7 @@ const fmtDate = (v?: string) => {
   return Number.isNaN(d.getTime()) ? v : d.toLocaleString("pt-AO");
 };
 
-type AppTab = "vender" | "caixa" | "stock" | "faturas" | "gestao";
+type AppTab = "inicio" | "vender" | "caixa" | "stock" | "dinheiro" | "gestao";
 
 export default function App() {
   const [activeOperator, setActiveOperator] = useState<TabId>("UNITEL");
@@ -104,6 +110,11 @@ export default function App() {
   const [productsSummary, setProductsSummary] = useState<ProductsSummary | null>(null);
   const [productInsights, setProductInsights] = useState<ProductInsight[]>([]);
   const [breakdown, setBreakdown] = useState<SalesBreakdown | null>(null);
+  const [money, setMoney] = useState<MoneyOverview | null>(null);
+  const [moneyEntries, setMoneyEntries] = useState<MoneyEntryRecord[]>([]);
+  const [closing, setClosing] = useState<ClosingPreview | null>(null);
+  const [closings, setClosings] = useState<ClosingRecord[]>([]);
+  const [caixaView, setCaixaView] = useState<"turnos" | "faturas">("turnos");
   const [inventories, setInventories] = useState<InventoryRecord[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<InventoryStatus | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -173,7 +184,7 @@ export default function App() {
     if (!me) return;
     const admin = me.role === "ADMIN";
     try {
-      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus, bdown, pins] = await Promise.all([
+      const [pts, wls, trs, adj, inv, invs, cfg, usrs, ms, prods, psum, invList, invStatus, bdown, pins, mOv, mEn, mCl, mCls] = await Promise.all([
         api<SalePointState[]>("/points"),
         admin ? api<WalletState[]>("/wallets") : Promise.resolve([] as WalletState[]),
         admin ? api<TransferRecord[]>("/transfers") : Promise.resolve([] as TransferRecord[]),
@@ -189,11 +200,19 @@ export default function App() {
         api<InventoryStatus>("/inventory/status").catch(() => null),
         admin ? api<SalesBreakdown>("/invoices/breakdown").catch(() => null) : Promise.resolve(null),
         admin ? api<ProductInsight[]>("/products/insights").catch(() => [] as ProductInsight[]) : Promise.resolve([] as ProductInsight[]),
+        admin ? api<MoneyOverview>("/money/overview").catch(() => null) : Promise.resolve(null),
+        admin ? api<MoneyEntryRecord[]>("/money/entries").catch(() => [] as MoneyEntryRecord[]) : Promise.resolve([] as MoneyEntryRecord[]),
+        admin ? api<ClosingPreview>("/money/closing").catch(() => null) : Promise.resolve(null),
+        admin ? api<ClosingRecord[]>("/money/closings").catch(() => [] as ClosingRecord[]) : Promise.resolve([] as ClosingRecord[]),
       ]);
       setProducts(prods);
       setProductsSummary(psum);
       setProductInsights(pins);
       setBreakdown(bdown);
+      setMoney(mOv);
+      setMoneyEntries(mEn);
+      setClosing(mCl);
+      setClosings(mCls);
       setInventories(invList);
       setInventoryStatus(invStatus);
       setWhatsapp(cfg.whatsappNumber || "");
@@ -255,10 +274,11 @@ export default function App() {
   // Separadores: o administrador abre em Gestão, o operador em Vender
   const tabs: Array<{ id: AppTab; label: string; icon: string; badge?: boolean }> = isAdmin
     ? [
+        { id: "inicio", label: "Início", icon: "🏠", badge: !!closing && !closing.closed },
         { id: "vender", label: "Vender", icon: "🛒" },
-        { id: "caixa", label: "Caixa", icon: "💵" },
+        { id: "caixa", label: "Caixa", icon: "🧾" },
         { id: "stock", label: "Stock", icon: "📦", badge: !!inventoryStatus?.due },
-        { id: "faturas", label: "Faturas", icon: "🧾" },
+        { id: "dinheiro", label: "Dinheiro", icon: "💰" },
         { id: "gestao", label: "Gestão", icon: "⚙️" },
       ]
     : [
@@ -267,7 +287,7 @@ export default function App() {
         ...(me?.canSellProducts ? [{ id: "stock" as AppTab, label: "Stock", icon: "📦", badge: !!inventoryStatus?.due }] : []),
       ];
   useEffect(() => {
-    if (me) setTab(me.role === "ADMIN" ? "gestao" : "vender");
+    if (me) setTab(me.role === "ADMIN" ? "inicio" : "vender");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.id]);
   useEffect(() => {
@@ -389,6 +409,33 @@ export default function App() {
       showToast("Stock corrigido", `Novo stock: ${newStock}.`, "success");
     } catch (e) {
       fail("Não foi possível corrigir o stock", e);
+    }
+  };
+  const handleMoneyMove = async (d: any) => {
+    try {
+      await api("/money/move", { body: d });
+      await loadAll();
+      showToast("Movimento registado", "O dinheiro foi movido e ficou no diário.", "success");
+    } catch (e) {
+      fail("Não foi possível registar o movimento", e);
+    }
+  };
+  const handleCreateMoneyAccount = async (d: any) => {
+    try {
+      await api("/money/accounts", { body: d });
+      await loadAll();
+      showToast("Conta criada", "Já pode mover dinheiro para lá.", "success");
+    } catch (e) {
+      fail("Não foi possível criar a conta", e);
+    }
+  };
+  const handleCloseDay = async (d: any) => {
+    try {
+      const r = await api<{ totalDifference: number }>("/money/closing", { body: d });
+      await loadAll();
+      showToast("Dia fechado", r.totalDifference === 0 ? "Tudo certo, sem diferenças." : `Diferença: ${Math.round(r.totalDifference).toLocaleString("pt-AO")} Kz.`, "success");
+    } catch (e) {
+      fail("Não foi possível fechar o dia", e);
     }
   };
   const handleConvertProduct = async (id: string, d: any) => {
@@ -864,6 +911,16 @@ export default function App() {
           </div>
         )}
 
+        {/* ===== INÍCIO (só administrador) ===== */}
+        {tab === "inicio" && isAdmin && (
+          <Inicio name={me.name} money={money} breakdown={breakdown} summary={productsSummary} inventoryStatus={inventoryStatus} closing={closing} goto={(t) => setTab(t)} />
+        )}
+
+        {/* ===== DINHEIRO (só administrador) ===== */}
+        {tab === "dinheiro" && isAdmin && (
+          <Dinheiro overview={money} entries={moneyEntries} closing={closing} closings={closings} onMove={handleMoneyMove} onCreateAccount={handleCreateMoneyAccount} onCloseDay={handleCloseDay} />
+        )}
+
         {/* ===== VENDER ===== */}
         {tab === "vender" && (
           <>
@@ -929,6 +986,13 @@ export default function App() {
         {/* ===== CAIXA / TURNO ===== */}
         {tab === "caixa" && (
           <>
+          {isAdmin && (
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-xl p-1">
+              {([["turnos", "Turnos e carteiras"], ["faturas", "Faturas"]] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setCaixaView(k)} className={`rounded-lg py-2 text-xs font-bold ${caixaView === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}>{l}</button>
+              ))}
+            </div>
+          )}
           {!isAdmin ? (
             <PainelOperador
               userName={me.name}
@@ -941,7 +1005,7 @@ export default function App() {
             />
           ) : points.length > 0 ? (
             <PointShiftManager
-              view="caixa"
+              view={isAdmin && caixaView === "faturas" ? "faturas" : "caixa"}
               points={points}
               wallets={wallets}
               transfers={transfers}
@@ -1000,51 +1064,6 @@ export default function App() {
           loadMovements={loadMovements}
         />
             )}
-          </>
-        )}
-
-        {/* ===== FATURAS (só administrador) ===== */}
-        {tab === "faturas" && isAdmin && (
-          <>
-          {!isAdmin ? (
-            <PainelOperador
-              userName={me.name}
-              point={points[0]}
-              shift={myShift}
-              invoices={invoices}
-              onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
-              onClose={(pid, declared) => handleCloseShift(pid, declared)}
-              onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
-            />
-          ) : points.length > 0 ? (
-            <PointShiftManager
-              view="faturas"
-              points={points}
-              wallets={wallets}
-              transfers={transfers}
-              adjustments={adjustments}
-              invoices={invoices}
-              activePointId={activePointId}
-              onSelectPoint={setActivePointId}
-              onOpenShift={handleOpenShift}
-              onCloseShift={handleCloseShift}
-              onTransferBalance={handleTransferBalance}
-              onCreatePoint={handleCreatePoint}
-              onUpdatePoint={handleUpdatePoint}
-              onAddExpense={handleAddExpense}
-              onAdjustPointBalance={handleAdjustPointBalance}
-              onAdjustWalletBalance={handleAdjustWalletBalance}
-              onResetSystemData={handleResetSystemData}
-              onNotify={showToast}
-              onVoidInvoice={handleVoidInvoice}
-            />
-          ) : (
-            !offline && (
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
-                {loaded ? "Ainda não há pontos de venda na base de dados." : "A carregar dados da base de dados…"}
-              </div>
-            )
-          )}
           </>
         )}
 
