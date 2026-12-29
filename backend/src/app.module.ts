@@ -15,6 +15,9 @@ import { DocumentSequence } from './entities/document-sequence.entity';
 import { Investment, InvestmentMovement } from './entities/investment.entity';
 import { AppSetting } from './entities/app-setting.entity';
 import { runPreSyncMigrations } from './migrate';
+import { MoneyAccount, MoneyEntry, DailyClosing } from './entities/money.entity';
+import { MoneyController } from './controllers/money.controller';
+import { MoneyService } from './services/money.service';
 import { Product, ProductLot, StockMovement, InventoryCount, InventoryLine } from './entities/product.entity';
 
 import { PointsController } from './controllers/points.controller';
@@ -76,6 +79,9 @@ import { InvestmentsService } from './services/investments.service';
       DocumentSequence,
       Investment,
       InvestmentMovement,
+      MoneyAccount,
+      MoneyEntry,
+      DailyClosing,
       AppSetting,
       Product,
       ProductLot,
@@ -91,6 +97,7 @@ import { InvestmentsService } from './services/investments.service';
     WalletsController,
     AdminController,
     InvestmentsController,
+    MoneyController,
     SettingsController,
     AuthController,
     UsersController,
@@ -103,6 +110,7 @@ import { InvestmentsService } from './services/investments.service';
     TransfersService,
     WalletsService,
     InvestmentsService,
+    MoneyService,
     UsersService,
     ProductsService,
     InventoryService,
