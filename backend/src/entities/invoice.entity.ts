@@ -62,6 +62,14 @@ export class Invoice {
   @Column({ type: 'timestamp', nullable: true })
   voidedAt: Date | null;
 
+  /** Esta fatura substitui a fatura anulada com este número (correção) */
+  @Column({ type: 'varchar', nullable: true })
+  correctsNumber: string | null;
+
+  /** Esta fatura foi anulada e substituída pela fatura com este número */
+  @Column({ type: 'varchar', nullable: true })
+  replacedByNumber: string | null;
+
   @Column({ type: 'text', nullable: true })
   voidReason: string | null;
 
