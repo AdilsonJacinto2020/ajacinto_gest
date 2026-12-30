@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Invoice, PaymentMethod } from '../entities/invoice.entity';
 import { InvoiceItem } from '../entities/invoice-item.entity';
 import { SalePoint } from '../entities/sale-point.entity';
@@ -34,6 +34,8 @@ export interface CreateInvoiceInput {
   clientNif?: string;
   clientPhone?: string;
   notes?: string;
+  /** Correção: id da fatura anulada que esta substitui */
+  correctsInvoiceId?: string;
   /** Só o administrador: autoriza vender com stock negativo */
   allowNegativeStock?: boolean;
   paymentMethod: PaymentMethod;
@@ -134,7 +136,12 @@ export class InvoicesService {
    * Emite uma fatura. Tudo acontece numa única transacção: ou grava tudo
    * (fatura, itens, número, saldo das carteiras, dinheiro do ponto) ou não grava nada.
    */
-  async create(data: CreateInvoiceInput, user: User) {
+  /** Usa a transacção em curso (se houver) ou abre uma nova */
+  private tx<T>(em: EntityManager | undefined, fn: (m: EntityManager) => Promise<T>): Promise<T> {
+    return em ? fn(em) : this.dataSource.transaction(fn);
+  }
+
+  async create(data: CreateInvoiceInput, user: User, em?: EntityManager) {
     const isAdmin = user.role === UserRole.ADMIN;
     // Operadores só vendem no seu ponto
     if (!isAdmin) {
@@ -193,7 +200,7 @@ export class InvoicesService {
     }
 
     // ---------- 2) Gravar tudo de uma vez ----------
-    return this.dataSource.transaction(async (m) => {
+    return this.tx(em, async (m) => {
       const salePoint = await m.findOne(SalePoint, { where: { id: data.salePointId } });
       if (!salePoint) throw new NotFoundException('Ponto de venda não encontrado.');
 
@@ -284,6 +291,15 @@ export class InvoicesService {
       } as Partial<Invoice>);
       const saved = await m.save(Invoice, invoice);
 
+      // Correção: liga a fatura nova à anulada (e vice-versa)
+      if (data.correctsInvoiceId) {
+        const [orig] = await m.query(`SELECT "invoiceNumber","status","replacedByNumber" FROM "invoices" WHERE "id" = $1`, [data.correctsInvoiceId]);
+        if (!orig || orig.status !== 'ANULADA' || orig.replacedByNumber) throw new BadRequestException('A fatura a corrigir tem de estar anulada e ainda sem substituta.');
+        await m.query(`UPDATE "invoices" SET "correctsNumber" = $1 WHERE "id" = $2`, [orig.invoiceNumber, saved.id]);
+        await m.query(`UPDATE "invoices" SET "replacedByNumber" = $1 WHERE "id" = $2`, [saved.invoiceNumber, data.correctsInvoiceId]);
+        (saved as any).correctsNumber = orig.invoiceNumber;
+      }
+
       for (const mv of stockMoves) {
         await logMovement(m, { id: mv.productId, name: mv.name }, 'VENDA', -mv.qty, mv.after, { invoiceId: saved.id, userName: user.name, note: mv.after < 0 ? 'Stock negativo autorizado pelo administrador' : null });
       }
@@ -301,16 +317,24 @@ export class InvoicesService {
    * Anula uma fatura. Nunca apaga: fica no histórico como ANULADA, o número não se reutiliza,
    * as carteiras recuperam o valor das recargas e o caixa do ponto devolve o dinheiro recebido.
    */
-  async voidInvoice(id: string, reason: string, by?: string) {
+  async voidInvoice(id: string, reason: string, user: User, em?: EntityManager) {
+    const by = user.name;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id))) {
       throw new NotFoundException('Fatura não encontrada.');
     }
     const why = String(reason ?? '').trim();
     if (why.length < 3) throw new BadRequestException('Escreva o motivo da anulação.');
-    return this.dataSource.transaction(async (m) => {
+    return this.tx(em, async (m) => {
       const inv = await m.findOne(Invoice, { where: { id }, relations: ['items', 'salePoint'] });
       if (!inv) throw new NotFoundException('Fatura não encontrada.');
       if (inv.status === 'ANULADA') throw new BadRequestException('Esta fatura já está anulada.');
+      // Operador: só as suas faturas, do dia de hoje, enquanto o turno em que foram emitidas está aberto
+      if (user.role !== UserRole.ADMIN) {
+        if (inv.createdById !== user.id) throw new ForbiddenException('Só pode corrigir faturas que você emitiu.');
+        if (dataEmLuanda(inv.createdAt) !== dataEmLuanda()) throw new ForbiddenException('Só pode corrigir faturas de hoje. Fale com o administrador.');
+        const [sh] = await m.query(`SELECT s."closedAt" FROM "invoices" i LEFT JOIN "shifts" s ON s."id" = i."shiftId" WHERE i."id" = $1`, [id]);
+        if (sh?.closedAt) throw new ForbiddenException('O turno desta fatura já foi fechado. Fale com o administrador.');
+      }
 
       const porCarteira = new Map<WalletType, number>();
       for (const it of inv.items) {
@@ -337,6 +361,18 @@ export class InvoicesService {
         [by ? `${why} (por ${by})` : why, id],
       );
       return m.findOne(Invoice, { where: { id }, relations: ['items', 'salePoint'] });
+    });
+  }
+
+  /**
+   * Corrigir = anular a fatura errada (com motivo) e emitir a nova, tudo numa só transacção:
+   * se a nova falhar, a original não é anulada.
+   */
+  async correct(id: string, reason: string, data: CreateInvoiceInput, user: User) {
+    if (String(reason ?? '').trim().length < 3) throw new BadRequestException('Escreva o motivo da correção (mínimo 3 letras).');
+    return this.dataSource.transaction(async (m) => {
+      await this.voidInvoice(id, `Correção: ${String(reason ?? '').trim()}`, user, m);
+      return this.create({ ...data, correctsInvoiceId: id }, user, m);
     });
   }
 
