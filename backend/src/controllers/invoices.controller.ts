@@ -42,9 +42,16 @@ export class InvoicesController {
     return this.invoicesService.create(body, req.user);
   }
 
-  @AdminOnly()
+  /** Admin: qualquer fatura. Operador: só as suas, de hoje, com o turno aberto (regras no serviço). */
   @Post(':id/void')
   async voidInvoice(@Param('id') id: string, @Body() body: { reason: string }, @Req() req: any) {
-    return this.invoicesService.voidInvoice(id, body?.reason, req.user.name);
+    return this.invoicesService.voidInvoice(id, body?.reason, req.user);
+  }
+
+  /** Anula a fatura errada e emite a nova, tudo ou nada. */
+  @Post(':id/correct')
+  async correct(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    const { reason, ...invoice } = body ?? {};
+    return this.invoicesService.correct(id, reason, invoice, req.user);
   }
 }
