@@ -261,6 +261,11 @@ export class PointsService {
       }
 
       const stillOpen = await m.find(Shift, { where: { salePoint: { id: pointId }, status: ShiftStatus.OPEN }, order: { openedAt: 'DESC' } });
+      // Há outro turno ainda aberto: o dinheiro deste turno sai do caixa do ponto (vai com quem fechou).
+      // Sem isto, o fundo seria somado outra vez na próxima abertura e o caixa inflacionava.
+      if (openShift && stillOpen.length > 0) {
+        await m.query(`UPDATE "sale_points" SET "currentCashBalance" = GREATEST("currentCashBalance" - $1, 0), "updatedAt" = now() WHERE "id" = $2`, [calculatedCash, pointId]);
+      }
       await m.query(`UPDATE "sale_points" SET "isOpen" = $1, "currentOperatorName" = $2, "updatedAt" = now() WHERE "id" = $3`, [
         stillOpen.length > 0,
         stillOpen[0]?.operatorName ?? null,

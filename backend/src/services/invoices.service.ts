@@ -331,7 +331,7 @@ export class InvoicesService {
       // Operador: só as suas faturas, do dia de hoje, enquanto o turno em que foram emitidas está aberto
       if (user.role !== UserRole.ADMIN) {
         if (inv.createdById !== user.id) throw new ForbiddenException('Só pode corrigir faturas que você emitiu.');
-        if (dataEmLuanda(inv.createdAt) !== dataEmLuanda()) throw new ForbiddenException('Só pode corrigir faturas de hoje. Fale com o administrador.');
+        if ((/^FR (\d{4}-\d{2}-\d{2})\//.exec(inv.invoiceNumber)?.[1] ?? dataEmLuanda(inv.createdAt)) !== dataEmLuanda()) throw new ForbiddenException('Só pode corrigir faturas de hoje. Fale com o administrador.');
         const [sh] = await m.query(`SELECT s."closedAt" FROM "invoices" i LEFT JOIN "shifts" s ON s."id" = i."shiftId" WHERE i."id" = $1`, [id]);
         if (sh?.closedAt) throw new ForbiddenException('O turno desta fatura já foi fechado. Fale com o administrador.');
       }
