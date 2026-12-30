@@ -238,6 +238,8 @@ export default function App() {
           total: Number(i.total),
           paymentMethod: PM_LABEL[i.paymentMethod] ?? i.paymentMethod,
           createdAt: fmtDate(i.createdAt),
+          createdAtIso: i.createdAt,
+          paymentRaw: i.paymentMethod,
           items: i.items?.map((it) => ({
             ...it,
             unitPrice: Number(it.unitPrice),
@@ -535,6 +537,53 @@ export default function App() {
     }
   };
 
+  // ----- Correção de fatura (anular e refazer) -----
+  const [correcting, setCorrecting] = useState<{ id: string; number: string; reason: string } | null>(null);
+
+  const handleStartCorrection = (inv: SaleInvoiceRecord) => {
+    const reason = window.prompt(
+      `CORRIGIR a fatura ${inv.invoiceNumber}\n\nEscreva o que estava errado (obrigatório). A fatura original fica ANULADA e abre-se uma nova com os mesmos itens para corrigir.`
+    );
+    if (!reason || reason.trim().length < 3) {
+      showToast("Correção cancelada", "Nada foi alterado.", "info");
+      return;
+    }
+    const items = inv.items ?? [];
+    setCart(
+      items.map((it, idx) => ({
+        id: `fix-${idx}-${Date.now()}`,
+        catalogId: it.productId ? "produto" : "corrigir",
+        operator: it.operator as CartItem["operator"],
+        name: it.productName,
+        category: it.productId ? "Produtos" : "Recargas",
+        price: Number(it.unitPrice),
+        recipient: it.recipient || "",
+        quantity: Number(it.quantity),
+        productId: it.productId ?? undefined,
+        unit: it.unit ?? undefined,
+      }))
+    );
+    setClientName(inv.clientName === "Consumidor Final" ? "" : inv.clientName);
+    setClientNif(inv.clientNif ?? "");
+    setClientPhone(inv.clientPhone ?? "");
+    setInvoiceNotes(inv.notes ?? "");
+    const pm = inv.paymentRaw;
+    if (pm === "CASH" || pm === "TPA" || pm === "TRANSFER") setPaymentMethod(pm);
+    if (items.some((it) => it.productId)) setActiveOperator("PRODUTOS");
+    setCorrecting({ id: inv.id, number: inv.invoiceNumber, reason: reason.trim() });
+    setTab("vender");
+    showToast("A corrigir " + inv.invoiceNumber, "Mude o que está errado e confirme. A original só é anulada quando emitir a nova.", "info");
+  };
+
+  const cancelCorrection = () => {
+    setCorrecting(null);
+    setCart([]);
+    setClientName("");
+    setClientNif("");
+    setClientPhone("");
+    setInvoiceNotes("");
+  };
+
   const handleAddToCart = (product: CatalogItem, customPrice?: number) => {
     if (cart.some((it) => it.operator === "PRODUTOS")) {
       showToast("Fatura de produtos aberta", "Termine ou esvazie a fatura de produtos antes de adicionar recargas.", "error");
@@ -770,7 +819,9 @@ export default function App() {
       };
       let saved: any;
       try {
-        saved = await api<any>("/invoices", { body: invoiceBody });
+        saved = correcting
+          ? await api<any>(`/invoices/${correcting.id}/correct`, { body: { ...invoiceBody, reason: correcting.reason } })
+          : await api<any>("/invoices", { body: invoiceBody });
       } catch (e) {
         // Stock insuficiente: só o administrador pode autorizar a venda (o stock fica negativo e avisa)
         if (e instanceof ApiError && e.code === "STOCK_INSUFICIENTE" && isAdmin && window.confirm(`${e.message}\n\nVender mesmo assim? O stock fica NEGATIVO e fica registado.`)) {
@@ -807,7 +858,12 @@ export default function App() {
       };
 
       setThermalData(printData);
-      showToast("Venda Registada com Sucesso", `Fatura ${printData.invoiceNumber} emitida e guardada!`, "success");
+      showToast(
+        correcting ? "Fatura corrigida" : "Venda Registada com Sucesso",
+        correcting ? `${correcting.number} ficou ANULADA. Nova fatura ${printData.invoiceNumber} emitida.` : `Fatura ${printData.invoiceNumber} emitida e guardada!`,
+        "success"
+      );
+      setCorrecting(null);
       setCart([]);
       setClientName("");
       setClientNif("");
@@ -947,6 +1003,18 @@ export default function App() {
             )}
           </div>
 
+          {correcting && (
+            <div className="bg-amber-50 border-2 border-amber-300 text-amber-900 rounded-2xl p-3 mb-3 text-xs flex items-center justify-between gap-3">
+              <div>
+                <div className="font-black">A corrigir a fatura {correcting.number}</div>
+                <div>Mude o que está errado e emita. A original só fica ANULADA quando a nova for emitida.</div>
+              </div>
+              <button type="button" onClick={cancelCorrection} className="shrink-0 bg-white border border-amber-300 rounded-xl px-3 py-2 font-bold">
+                Cancelar
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-8">
               {activeOperator === "PRODUTOS" ? (
@@ -1002,6 +1070,7 @@ export default function App() {
               onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
               onClose={(pid, declared) => handleCloseShift(pid, declared)}
               onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
+              onCorrect={handleStartCorrection}
             />
           ) : points.length > 0 ? (
             <PointShiftManager
@@ -1024,6 +1093,7 @@ export default function App() {
               onResetSystemData={handleResetSystemData}
               onNotify={showToast}
               onVoidInvoice={handleVoidInvoice}
+              onCorrectInvoice={handleStartCorrection}
             />
           ) : (
             !offline && (
@@ -1092,6 +1162,7 @@ export default function App() {
                onOpen={(pid, cash) => handleOpenShift(pid, me.name, cash)}
                onClose={(pid, declared) => handleCloseShift(pid, declared)}
                onExpense={(pid, amount, reason) => handleAddExpense(pid, amount, reason, me.name)}
+               onCorrect={handleStartCorrection}
              />
            ) : points.length > 0 ? (
              <PointShiftManager
@@ -1114,6 +1185,7 @@ export default function App() {
                onResetSystemData={handleResetSystemData}
                onNotify={showToast}
                onVoidInvoice={handleVoidInvoice}
+               onCorrectInvoice={handleStartCorrection}
              />
            ) : (
              !offline && (
