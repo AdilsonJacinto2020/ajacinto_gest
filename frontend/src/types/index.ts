@@ -85,11 +85,18 @@ export interface SaleInvoiceRecord {
   notes?: string | null;
   status?: string;
   voidReason?: string | null;
+  /** Data original (ISO) e forma de pagamento original, antes de formatadas para mostrar */
+  createdAtIso?: string;
+  paymentRaw?: string;
+  clientPhone?: string | null;
+  correctsNumber?: string | null;
+  replacedByNumber?: string | null;
   salePoint?: {
     id: string;
     name: string;
   };
   items?: Array<{
+    productId?: string | null;
     operator: string;
     productName: string;
     recipient: string;
