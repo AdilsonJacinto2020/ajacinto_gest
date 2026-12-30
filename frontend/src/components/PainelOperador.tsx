@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Wallet, Clock } from "lucide-react";
+import { Wallet, Clock, ChevronDown } from "lucide-react";
 import { MyShift, SaleInvoiceRecord, SalePointState } from "../types";
 
 interface Props {
@@ -10,17 +10,31 @@ interface Props {
   onOpen: (pointId: string, openingCash: number) => Promise<void>;
   onClose: (pointId: string, declaredCash: number) => Promise<void>;
   onExpense: (pointId: string, amount: number, reason: string) => Promise<void>;
+  onCorrect?: (invoice: SaleInvoiceRecord) => void;
 }
+
+// Luanda = UTC+1 (sem hora de verão): evita depender do Intl do navegador
+const luanda = (iso: string) => new Date(new Date(iso).getTime() + 3600000).toISOString();
+const dayKey = (iso: string) => luanda(iso).slice(0, 10);
+const dayLabel = (k: string) => {
+  const today = dayKey(new Date().toISOString());
+  const yest = dayKey(new Date(Date.now() - 86400000).toISOString());
+  const d = k.split("-").reverse().join("/");
+  return k === today ? `Hoje · ${d}` : k === yest ? `Ontem · ${d}` : d;
+};
+const hhmm = (iso: string) => luanda(iso).slice(11, 16);
 
 const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const inp = "border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white w-full";
 
-export const PainelOperador: React.FC<Props> = ({ userName, point, shift, invoices, onOpen, onClose, onExpense }) => {
+export const PainelOperador: React.FC<Props> = ({ userName, point, shift, invoices, onOpen, onClose, onExpense, onCorrect }) => {
   const [opening, setOpening] = useState("0");
   const [counted, setCounted] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openInv, setOpenInv] = useState<string | null>(null);
+  const [openDays, setOpenDays] = useState<Record<string, boolean>>({});
 
   if (!point) {
     return (
@@ -40,7 +54,15 @@ export const PainelOperador: React.FC<Props> = ({ userName, point, shift, invoic
     }
   };
 
-  const mine = invoices.filter((i) => i.status !== "ANULADA");
+  const todayKey = dayKey(new Date().toISOString());
+  const groups: { day: string; list: SaleInvoiceRecord[] }[] = [];
+  for (const inv of invoices) {
+    const k = dayKey(inv.createdAtIso ?? inv.createdAt);
+    let g = groups.find((x) => x.day === k);
+    if (!g) groups.push((g = { day: k, list: [] }));
+    g.list.push(inv);
+  }
+  groups.sort((x, y) => (x.day < y.day ? 1 : -1));
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -125,19 +147,74 @@ export const PainelOperador: React.FC<Props> = ({ userName, point, shift, invoic
         </>
       )}
 
-      {mine.length > 0 && (
-        <div className="border-t border-slate-100 pt-3">
-          <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">As minhas últimas vendas</div>
-          <div className="space-y-1">
-            {mine.slice(0, 8).map((i) => (
-              <div key={i.id} className="flex justify-between text-xs text-slate-700">
-                <span>
-                  {i.invoiceNumber} · {i.clientName}
-                </span>
-                <span className="font-bold">{kz(Number(i.total))}</span>
+      {groups.length > 0 && (
+        <div className="border-t border-slate-100 pt-3 space-y-2">
+          <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">As minhas vendas por dia</div>
+          {groups.map((g) => {
+            const valid = g.list.filter((i) => i.status !== "ANULADA");
+            const total = valid.reduce((a, i) => a + Number(i.total), 0);
+            const isToday = g.day === todayKey;
+            const dayOpen = openDays[g.day] ?? isToday;
+            return (
+              <div key={g.day} className="border border-slate-200 rounded-xl overflow-hidden">
+                <button type="button" onClick={() => setOpenDays((o) => ({ ...o, [g.day]: !dayOpen }))} className="w-full flex items-center justify-between gap-2 bg-slate-50 px-3 py-2 text-left">
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">{dayLabel(g.day)}</div>
+                    <div className="text-[11px] text-slate-500">{valid.length} fatura(s)</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-black text-slate-900">{kz(total)}</span>
+                    <ChevronDown size={14} className={`text-slate-500 transition-transform ${dayOpen ? "rotate-180" : ""}`} />
+                  </div>
+                </button>
+                {dayOpen && (
+                  <div className="divide-y divide-slate-100">
+                    {g.list.map((i) => {
+                      const voided = i.status === "ANULADA";
+                      const open = openInv === i.id;
+                      return (
+                        <div key={i.id} className={voided ? "bg-slate-50" : ""}>
+                          <button type="button" onClick={() => setOpenInv(open ? null : i.id)} className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left">
+                            <div className="min-w-0">
+                              <div className={`text-xs font-semibold ${voided ? "text-slate-400 line-through" : "text-slate-800"}`}>{i.invoiceNumber}</div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {hhmm(i.createdAtIso ?? i.createdAt)} · {i.clientName}
+                                {voided && <span className="ml-1 font-bold text-rose-600">ANULADA{i.replacedByNumber ? ` → ${i.replacedByNumber}` : ""}</span>}
+                                {i.correctsNumber && <span className="ml-1 font-bold text-amber-700">corrige {i.correctsNumber}</span>}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className={`text-xs font-bold ${voided ? "text-slate-400 line-through" : ""}`}>{kz(Number(i.total))}</span>
+                              <ChevronDown size={13} className={`text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
+                            </div>
+                          </button>
+                          {open && (
+                            <div className="px-3 pb-3 space-y-1">
+                              {(i.items ?? []).map((it, idx) => (
+                                <div key={idx} className="flex justify-between gap-2 text-[11px] text-slate-600">
+                                  <span>
+                                    {Number(it.quantity).toLocaleString("pt-AO")}{it.unit && it.unit !== "UN" ? ` ${it.unit.toLowerCase()}` : "×"} {it.productName}
+                                    {it.recipient ? ` · ${it.recipient}` : ""}
+                                  </span>
+                                  <span className="font-semibold">{kz(Number(it.totalPrice))}</span>
+                                </div>
+                              ))}
+                              {voided && i.voidReason && <div className="text-[11px] text-rose-700">Motivo: {i.voidReason}</div>}
+                              {!voided && isToday && shift && onCorrect && (
+                                <button type="button" onClick={() => onCorrect(i)} className="mt-1 w-full bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold rounded-xl py-2">
+                                  Corrigir esta fatura
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       )}
     </div>

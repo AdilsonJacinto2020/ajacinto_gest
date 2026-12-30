@@ -49,6 +49,7 @@ interface PointShiftManagerProps {
   onResetSystemData?: () => void;
   onNotify?: (title: string, desc?: string, type?: "success" | "info" | "error") => void;
   onVoidInvoice?: (invoiceId: string, invoiceNumber: string) => void;
+  onCorrectInvoice?: (invoice: SaleInvoiceRecord) => void;
   /** caixa = pontos, turnos e carteiras · faturas = lista de faturas e históricos · perigo = reiniciar dados */
   view?: "caixa" | "faturas" | "perigo";
 }
@@ -72,6 +73,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
   onResetSystemData,
   onNotify,
   onVoidInvoice,
+  onCorrectInvoice,
   view = "caixa",
 }) => {
   const notify = (title: string, desc?: string, type: "success" | "info" | "error" = "info") => {
@@ -804,6 +806,11 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                             <span className={`font-black text-sm ${inv.status === "ANULADA" ? "text-slate-400 line-through" : "text-brand-700"}`}>
                               {Number(inv.total).toLocaleString("pt-AO")} Kz
                             </span>
+                            {inv.status !== "ANULADA" && onCorrectInvoice && (
+                              <button type="button" onClick={() => onCorrectInvoice(inv)} className="block ml-auto mt-1 text-[11px] font-bold text-amber-700">
+                                Corrigir
+                              </button>
+                            )}
                             {inv.status !== "ANULADA" && onVoidInvoice && (
                               <button
                                 type="button"
