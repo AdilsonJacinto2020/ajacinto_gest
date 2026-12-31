@@ -2,6 +2,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { COMPANY_INFO } from "../constants/catalog";
 import { fmtQty } from "./units";
+import { fm } from "./money";
 
 export interface InvoicePrintData {
   invoiceNumber: string;
@@ -149,8 +150,8 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
           idx + 1,
           it.productName,
           fmtQty(it.quantity, it.unit),
-          `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
-          `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
+          `${fm(it.unitPrice)} Kz`,
+          `${fm(it.totalPrice)} Kz`,
         ]
       : [
           idx + 1,
@@ -158,8 +159,8 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
           it.productName,
           it.recipient,
           fmtQty(it.quantity, it.unit),
-          `${it.unitPrice.toLocaleString("pt-AO")} Kz`,
-          `${it.totalPrice.toLocaleString("pt-AO")} Kz`,
+          `${fm(it.unitPrice)} Kz`,
+          `${fm(it.totalPrice)} Kz`,
         ]
   );
 
@@ -215,7 +216,7 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
   doc.setFont("helvetica", "normal");
   doc.setTextColor(71, 85, 105);
   doc.text("Subtotal:", 125, finalY + 6);
-  doc.text(`${data.subtotal.toLocaleString("pt-AO")} Kz`, 190, finalY + 6, { align: "right" });
+  doc.text(`${fm(data.subtotal)} Kz`, 190, finalY + 6, { align: "right" });
 
   doc.text("IVA (0% Isento):", 125, finalY + 12);
   doc.text("0,00 Kz", 190, finalY + 12, { align: "right" });
@@ -224,7 +225,7 @@ async function buildInvoiceDoc(data: InvoicePrintData): Promise<jsPDF> {
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
   doc.text("TOTAL PAGO:", 125, finalY + 20);
-  doc.text(`${data.total.toLocaleString("pt-AO")} Kz`, 190, finalY + 20, { align: "right" });
+  doc.text(`${fm(data.total)} Kz`, 190, finalY + 20, { align: "right" });
 
   // Método de pagamento à Esquerda
   doc.setFont("helvetica", "bold");
