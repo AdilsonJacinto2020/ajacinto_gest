@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { ShoppingBag, Plus } from "lucide-react";
 import { ProductRecord } from "../types";
 import { fmtQty, isDecimalUnit, UNIT_SHORT } from "../utils/units";
+import { kz } from "../utils/money";
 
 interface Props {
   products: ProductRecord[];
@@ -9,7 +10,6 @@ interface Props {
   onAdd: (product: ProductRecord, qty?: number) => void;
 }
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 
 export const ProdutosVenda: React.FC<Props> = ({ products, isAdmin, onAdd }) => {
   const [q, setQ] = useState("");

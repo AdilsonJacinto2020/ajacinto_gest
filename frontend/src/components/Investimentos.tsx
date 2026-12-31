@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Landmark, ChevronDown, ChevronUp } from "lucide-react";
 import { InvestmentRecord, SalePointState, WalletState } from "../types";
+import { kz } from "../utils/money";
 
 interface Props {
   investments: InvestmentRecord[];
@@ -10,7 +11,6 @@ interface Props {
   onMovement: (id: string, type: "JUROS" | "DEVOLUCAO", amount: number, note: string) => Promise<void>;
 }
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const today = () => new Date().toISOString().slice(0, 10);
 
 export const Investimentos: React.FC<Props> = ({ investments, wallets, points, onCreate, onMovement }) => {

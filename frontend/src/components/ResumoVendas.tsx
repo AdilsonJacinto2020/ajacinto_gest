@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { Smartphone, ShoppingBag, FileText } from "lucide-react";
 import { SalesBreakdown } from "../types";
+import { kz } from "../utils/money";
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const PERIODS: Array<["today" | "d7" | "d30", string]> = [["today", "Hoje"], ["d7", "7 dias"], ["d30", "30 dias"]];
 
 /** Três blocos separados: venda de saldo, produtos da cantina e faturação. */

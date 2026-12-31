@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ClipboardCheck, ChevronDown, ChevronUp, MessageCircle } from "lucide-react";
 import { InventoryLineInput, InventoryResult, InventoryStatus, ProductRecord } from "../types";
 import { UNIT_SHORT } from "../utils/units";
+import { kz } from "../utils/money";
 
 interface Props {
   status: InventoryStatus | null;
@@ -12,7 +13,6 @@ interface Props {
   onSubmit: (lines: InventoryLineInput[], notes: string) => Promise<InventoryResult | null>;
 }
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 
 /** Mensagem de resumo para enviar por WhatsApp (abre a app com o texto já escrito). */
 function whatsappLink(number: string, r: InventoryResult) {

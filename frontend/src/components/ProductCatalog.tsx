@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CatalogItem, Operator } from "../constants/catalog";
 import { Plus, Edit2, Check, Sparkles } from "lucide-react";
+import { fm } from "../utils/money";
 
 const OPERATORS: { value: Operator; label: string }[] = [
   { value: "UNITEL", label: "Unitel" },
@@ -199,7 +200,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({ products, onAddT
                     <div>
                       <span className="text-[10px] text-slate-400 block">Preço</span>
                       <span className="font-bold text-sm text-slate-900">
-                        {product.price.toLocaleString("pt-AO")} Kz
+                        {fm(product.price)} Kz
                       </span>
                     </div>
 

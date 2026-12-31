@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ArrowRight, Plus, Landmark, ClipboardCheck } from "lucide-react";
 import { ClosingPreview, ClosingRecord, MoneyEntryRecord, MoneyOverview, MoneyPlace } from "../types";
+import { fm, kz } from "../utils/money";
 
 interface Props {
   overview: MoneyOverview | null;
@@ -12,7 +13,6 @@ interface Props {
   onCloseDay: (d: { counted: Record<string, number>; note: string }) => Promise<void>;
 }
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const inp = "w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white";
 const CAT: Record<string, string> = {
   TRANSFERENCIA: "Movimento",
@@ -265,7 +265,7 @@ export const Dinheiro: React.FC<Props> = ({ overview, entries, closing, closings
                     <div className="text-[10px] text-slate-500">sistema: {kz(p.balance)}</div>
                   </div>
                   <input type="number" min="0" step="0.01" inputMode="decimal" placeholder="Contado" value={v ?? ""} onChange={(e) => setCounted((c) => ({ ...c, [p.key]: e.target.value }))} className="w-28 border border-slate-300 rounded-xl px-2.5 py-2 text-sm text-right bg-white" />
-                  <span className={`w-16 text-right text-[11px] font-black ${!has ? "text-slate-300" : d === 0 ? "text-emerald-700" : "text-rose-700"}`}>{!has ? "—" : d === 0 ? "certo" : `${d > 0 ? "+" : ""}${Math.round(d).toLocaleString("pt-AO")}`}</span>
+                  <span className={`w-16 text-right text-[11px] font-black ${!has ? "text-slate-300" : d === 0 ? "text-emerald-700" : "text-rose-700"}`}>{!has ? "—" : d === 0 ? "certo" : `${d > 0 ? "+" : ""}${fm(d)}`}</span>
                 </div>
               );
             })}

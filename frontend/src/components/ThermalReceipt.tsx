@@ -7,6 +7,7 @@ import {
   openInvoicePDFPreview,
 } from "../utils/pdfGenerator";
 import { Printer, FileText, Download, X, Calendar, Check } from "lucide-react";
+import { fm } from "../utils/money";
 
 interface ThermalReceiptProps {
   data: InvoicePrintData;
@@ -109,8 +110,8 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
                 <div class="font-bold">${item.operator === "PRODUTOS" ? "" : `[${item.operator}] `}${item.productName}</div>
                 ${item.operator === "PRODUTOS" ? "" : `<div style="color: #444;">Dest: ${item.recipient}</div>`}
                 <div class="space-between">
-                  <span>${fmtQty(item.quantity, item.unit)} x ${item.unitPrice.toLocaleString("pt-AO")} Kz</span>
-                  <span class="font-bold">${item.totalPrice.toLocaleString("pt-AO")} Kz</span>
+                  <span>${fmtQty(item.quantity, item.unit)} x ${fm(item.unitPrice)} Kz</span>
+                  <span class="font-bold">${fm(item.totalPrice)} Kz</span>
                 </div>
               </div>`
               )
@@ -119,7 +120,7 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
             <div class="border-t pt-1" style="font-size: 10px;">
               <div class="space-between">
                 <span>Subtotal:</span>
-                <span>${data.subtotal.toLocaleString("pt-AO")} Kz</span>
+                <span>${fm(data.subtotal)} Kz</span>
               </div>
               <div class="space-between" style="color: #666;">
                 <span>IVA (0% Isento):</span>
@@ -127,7 +128,7 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
               </div>
               <div class="space-between font-bold border-t pt-1" style="font-size: 12px; margin-top: 4px;">
                 <span>TOTAL A PAGAR:</span>
-                <span>${data.total.toLocaleString("pt-AO")} Kz</span>
+                <span>${fm(data.total)} Kz</span>
               </div>
               <div style="margin-top: 4px; font-size: 9px; color: #444;">
                 Forma de Pagamento: <strong>${data.paymentMethod}</strong>
@@ -304,10 +305,10 @@ ${data.notes ? `<div style="margin-top: 6px; font-size: 9px;"><strong>Obs:</stro
                   )}
                   <div className="flex justify-between text-slate-700">
                     <span>
-                      {fmtQty(item.quantity, item.unit)} x {item.unitPrice.toLocaleString("pt-AO")} Kz
+                      {fmtQty(item.quantity, item.unit)} x {fm(item.unitPrice)} Kz
                     </span>
                     <span className="font-bold">
-                      {item.totalPrice.toLocaleString("pt-AO")} Kz
+                      {fm(item.totalPrice)} Kz
                     </span>
                   </div>
                 </div>
@@ -317,7 +318,7 @@ ${data.notes ? `<div style="margin-top: 6px; font-size: 9px;"><strong>Obs:</stro
             <div className="border-t border-dashed border-slate-400 pt-1.5 space-y-1 text-right text-[10.5px]">
               <div className="flex justify-between text-slate-600">
                 <span>Subtotal:</span>
-                <span>{data.subtotal.toLocaleString("pt-AO")} Kz</span>
+                <span>{fm(data.subtotal)} Kz</span>
               </div>
               <div className="flex justify-between text-slate-400 text-[10px]">
                 <span>IVA (0% Isento):</span>
@@ -325,7 +326,7 @@ ${data.notes ? `<div style="margin-top: 6px; font-size: 9px;"><strong>Obs:</stro
               </div>
               <div className="flex justify-between text-xs font-black border-t border-slate-800 pt-1 text-slate-900">
                 <span>TOTAL A PAGAR:</span>
-                <span>{data.total.toLocaleString("pt-AO")} Kz</span>
+                <span>{fm(data.total)} Kz</span>
               </div>
               <div className="text-left text-[9.5px] text-slate-600 mt-1">
                 Forma de Pagamento: <strong>{data.paymentMethod}</strong>

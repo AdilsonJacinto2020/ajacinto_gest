@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, ArrowRightLeft, ClipboardCheck } from "lucide-react";
 import { ClosingPreview, InventoryStatus, MoneyOverview, ProductsSummary, SalesBreakdown } from "../types";
+import { kz } from "../utils/money";
 
 interface Props {
   name: string;
@@ -12,7 +13,6 @@ interface Props {
   goto: (tab: "vender" | "caixa" | "stock" | "dinheiro" | "gestao") => void;
 }
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 
 export const Inicio: React.FC<Props> = ({ name, money, breakdown, summary, inventoryStatus, closing, goto }) => {
   const t = money?.totals;

@@ -2,6 +2,7 @@ import React from "react";
 import { CartItem } from "../types";
 import { Trash2, Plus, Minus, ReceiptText, Phone, CreditCard } from "lucide-react";
 import { isDecimalUnit, UNIT_SHORT } from "../utils/units";
+import { fm } from "../utils/money";
 
 interface CartDrawerProps {
   cart: CartItem[];
@@ -136,7 +137,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     )}
 
                     <span className="font-bold text-xs text-slate-900">
-                      {(Math.round(item.price * item.quantity * 100) / 100).toLocaleString("pt-AO")} Kz
+                      {fm(item.price * item.quantity)} Kz
                     </span>
                   </div>
                 </div>
@@ -221,7 +222,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         <div className="space-y-1 text-xs text-slate-600">
           <div className="flex justify-between">
             <span>Subtotal:</span>
-            <span>{subtotal.toLocaleString("pt-AO")} Kz</span>
+            <span>{fm(subtotal)} Kz</span>
           </div>
           <div className="flex justify-between text-slate-400">
             <span>IVA (0% Isento):</span>
@@ -229,7 +230,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
           <div className="flex justify-between text-base font-bold text-slate-900 pt-1 border-t border-slate-200">
             <span>TOTAL:</span>
-            <span className="text-brand-600">{total.toLocaleString("pt-AO")} Kz</span>
+            <span className="text-brand-600">{fm(total)} Kz</span>
           </div>
         </div>
 

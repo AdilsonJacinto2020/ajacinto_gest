@@ -23,6 +23,7 @@ import {
   Receipt,
   RotateCcw,
 } from "lucide-react";
+import { fm } from "../utils/money";
 
 interface PointShiftManagerProps {
   points: SalePointState[];
@@ -288,14 +289,14 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
             Fundo Global da Empresa (Circulante & Saldos)
           </div>
           <div className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 text-white">
-            {totalGlobalConsolidado.toLocaleString("pt-AO")}{" "}
+            {fm(totalGlobalConsolidado)}{" "}
             <span className="text-emerald-400 text-lg font-bold">Kz</span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
             Dinheiro em Caixa nos Pontos:{" "}
-            <strong className="text-white font-semibold">{totalPointsCash.toLocaleString("pt-AO")} Kz</strong> |
+            <strong className="text-white font-semibold">{fm(totalPointsCash)} Kz</strong> |
             Carteiras & Caixa Geral:{" "}
-            <strong className="text-white font-semibold">{totalWallets.toLocaleString("pt-AO")} Kz</strong>
+            <strong className="text-white font-semibold">{fm(totalWallets)} Kz</strong>
           </p>
         </div>
 
@@ -364,7 +365,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                 </div>
               </div>
               <div className="text-base sm:text-lg font-black text-slate-900">
-                {Number(wallet.balance).toLocaleString("pt-AO")} Kz
+                {fm(Number(wallet.balance))} Kz
               </div>
             </div>
           );
@@ -425,10 +426,10 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
               Vendido neste Ponto
             </div>
             <div className="text-xs font-black text-brand-700">
-              {totalVendidoNoPonto.toLocaleString("pt-AO")} Kz
+              {fm(totalVendidoNoPonto)} Kz
             </div>
             <div className="text-[10px] text-slate-400 font-medium">
-              Dinheiro: {totalVendidoDinheiro.toLocaleString("pt-AO")} | TPA: {totalVendidoTpa.toLocaleString("pt-AO")}
+              Dinheiro: {fm(totalVendidoDinheiro)} | TPA: {fm(totalVendidoTpa)}
             </div>
           </div>
 
@@ -533,7 +534,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                   </span>{" "}
                   | Caixa Disponível:{" "}
                   <span className="font-bold text-slate-900">
-                    {Number(activePoint.currentCashBalance).toLocaleString("pt-AO")} Kz
+                    {fm(Number(activePoint.currentCashBalance))} Kz
                   </span>
                 </div>
               </div>
@@ -640,12 +641,12 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                   {adjustTargetType === "POINT"
                     ? points.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} (Atual: {Number(p.currentCashBalance).toLocaleString("pt-AO")} Kz)
+                          {p.name} (Atual: {fm(Number(p.currentCashBalance))} Kz)
                         </option>
                       ))
                     : wallets.map((w) => (
                         <option key={w.id} value={w.id}>
-                          {w.name} (Atual: {Number(w.balance).toLocaleString("pt-AO")} Kz)
+                          {w.name} (Atual: {fm(Number(w.balance))} Kz)
                         </option>
                       ))}
                 </select>
@@ -804,7 +805,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                           </div>
                           <div className="text-right shrink-0">
                             <span className={`font-black text-sm ${inv.status === "ANULADA" ? "text-slate-400 line-through" : "text-brand-700"}`}>
-                              {Number(inv.total).toLocaleString("pt-AO")} Kz
+                              {fm(Number(inv.total))} Kz
                             </span>
                             {inv.status !== "ANULADA" && onCorrectInvoice && (
                               <button type="button" onClick={() => onCorrectInvoice(inv)} className="block ml-auto mt-1 text-[11px] font-bold text-amber-700">
@@ -856,12 +857,12 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                               }`}
                             >
                               {adj.difference >= 0 ? "+" : ""}
-                              {Number(adj.difference).toLocaleString("pt-AO")} Kz
+                              {fm(Number(adj.difference))} Kz
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-600 mt-1">
-                            De <strong>{Number(adj.previousBalance).toLocaleString("pt-AO")} Kz</strong> para{" "}
-                            <strong>{Number(adj.newBalance).toLocaleString("pt-AO")} Kz</strong>
+                            De <strong>{fm(Number(adj.previousBalance))} Kz</strong> para{" "}
+                            <strong>{fm(Number(adj.newBalance))} Kz</strong>
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
                             Motivo: <em>"{adj.reason}"</em> | Resp: {adj.adjustedBy} | {adj.createdAt}
@@ -899,7 +900,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
                             </div>
                           </div>
                           <div className="text-right font-black text-sm text-slate-900">
-                            {Number(tr.amount).toLocaleString("pt-AO")} Kz
+                            {fm(Number(tr.amount))} Kz
                           </div>
                         </div>
                       ))}
@@ -1109,7 +1110,7 @@ export const PointShiftManager: React.FC<PointShiftManagerProps> = ({
             <div className="space-y-3">
               <div className="bg-rose-50 text-rose-800 p-2.5 rounded-xl text-xs font-medium">
                 Ponto: <strong>{activePoint.name}</strong> | Saldo em Caixa:{" "}
-                <strong>{Number(activePoint.currentCashBalance).toLocaleString("pt-AO")} Kz</strong>
+                <strong>{fm(Number(activePoint.currentCashBalance))} Kz</strong>
               </div>
 
               <div>

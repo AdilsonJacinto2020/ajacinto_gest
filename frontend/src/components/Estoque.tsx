@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Package, ChevronDown, ChevronUp, AlertTriangle, RefreshCw } from "lucide-react";
 import { InventoryRecord, ProductInsight, ProductRecord, ProductsSummary, StockMovementRecord } from "../types";
 import { UNIT_LABEL, UNIT_SHORT, fmtQty, isDecimalUnit } from "../utils/units";
+import { kz } from "../utils/money";
 
 interface Props {
   products: ProductRecord[];
@@ -18,7 +19,6 @@ interface Props {
   loadMovements: (id: string) => Promise<StockMovementRecord[]>;
 }
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const inp = "border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white w-full";
 const MV: Record<string, string> = { ENTRADA: "Entrada", VENDA: "Venda", ANULACAO: "Anulação", VENDA_MANUAL: "Venda à mão", PERDA: "Perda", AJUSTE: "Ajuste", INVENTARIO: "Inventário" };
 const MIN_MARGIN = 15; // abaixo disto (em %) avisa a vermelho

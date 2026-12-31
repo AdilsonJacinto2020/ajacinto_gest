@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Wallet, Clock, ChevronDown } from "lucide-react";
 import { MyShift, SaleInvoiceRecord, SalePointState } from "../types";
+import { kz } from "../utils/money";
 
 interface Props {
   userName: string;
@@ -24,7 +25,6 @@ const dayLabel = (k: string) => {
 };
 const hhmm = (iso: string) => luanda(iso).slice(11, 16);
 
-const kz = (n: number) => `${Math.round(n).toLocaleString("pt-AO")} Kz`;
 const inp = "border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white w-full";
 
 export const PainelOperador: React.FC<Props> = ({ userName, point, shift, invoices, onOpen, onClose, onExpense, onCorrect }) => {

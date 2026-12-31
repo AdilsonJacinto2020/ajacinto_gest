@@ -2,6 +2,7 @@ import React from "react";
 import { ShiftCloseReport } from "../types";
 import { COMPANY_INFO } from "../constants/catalog";
 import { CheckCircle2, AlertTriangle, Printer, X } from "lucide-react";
+import { fm } from "../utils/money";
 
 interface ShiftReportModalProps {
   report: ShiftCloseReport;
@@ -56,23 +57,23 @@ export const ShiftReportModal: React.FC<ShiftReportModalProps> = ({ report, onCl
             </div>
 
             <div class="border-t py-1" style="font-size: 10.5px;">
-              <div class="space-between"><span>(+) Fundo Inicial:</span><span>${report.openingCash.toLocaleString("pt-AO")} Kz</span></div>
-              <div class="space-between"><span>(+) Vendas Dinheiro:</span><span>${report.totalSalesCash.toLocaleString("pt-AO")} Kz</span></div>
-              <div class="space-between"><span>(-) Despesas Caixa:</span><span>${report.totalExpenses.toLocaleString("pt-AO")} Kz</span></div>
+              <div class="space-between"><span>(+) Fundo Inicial:</span><span>${fm(report.openingCash)} Kz</span></div>
+              <div class="space-between"><span>(+) Vendas Dinheiro:</span><span>${fm(report.totalSalesCash)} Kz</span></div>
+              <div class="space-between"><span>(-) Despesas Caixa:</span><span>${fm(report.totalExpenses)} Kz</span></div>
               <div class="border-t space-between font-bold" style="margin-top: 4px; padding-top: 4px;">
                 <span>(=) Saldo Teórico Calculado:</span>
-                <span>${report.calculatedCash.toLocaleString("pt-AO")} Kz</span>
+                <span>${fm(report.calculatedCash)} Kz</span>
               </div>
             </div>
 
             <div class="border-t py-1 font-bold" style="font-size: 11px;">
               <div class="space-between">
                 <span>(=) Dinheiro Contado / Declarado:</span>
-                <span>${report.declaredCash.toLocaleString("pt-AO")} Kz</span>
+                <span>${fm(report.declaredCash)} Kz</span>
               </div>
               <div class="space-between" style="font-size: 12px; margin-top: 4px;">
                 <span>Diferença / Status:</span>
-                <span>${isPerfect ? "CAIXA EXATO (0 Kz)" : isOver ? `SOBRA (+${report.difference.toLocaleString("pt-AO")} Kz)` : `QUEBRA (${report.difference.toLocaleString("pt-AO")} Kz)`}</span>
+                <span>${isPerfect ? "CAIXA EXATO (0 Kz)" : isOver ? `SOBRA (+${fm(report.difference)} Kz)` : `QUEBRA (${fm(report.difference)} Kz)`}</span>
               </div>
             </div>
 
@@ -142,8 +143,8 @@ export const ShiftReportModal: React.FC<ShiftReportModalProps> = ({ report, onCl
               {isPerfect
                 ? "Caixa Perfeito (Sem Discrepâncias)"
                 : isOver
-                ? `Sobra de Caixa (+${report.difference.toLocaleString("pt-AO")} Kz)`
-                : `Quebra de Caixa (${report.difference.toLocaleString("pt-AO")} Kz)`}
+                ? `Sobra de Caixa (+${fm(report.difference)} Kz)`
+                : `Quebra de Caixa (${fm(report.difference)} Kz)`}
             </span>
           </div>
           <p className="text-[11px] mt-1 text-slate-600">
@@ -159,23 +160,23 @@ export const ShiftReportModal: React.FC<ShiftReportModalProps> = ({ report, onCl
         <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-1.5 text-xs">
           <div className="flex justify-between text-slate-600">
             <span>Fundo Inicial de Abertura:</span>
-            <span className="font-semibold text-slate-800">{report.openingCash.toLocaleString("pt-AO")} Kz</span>
+            <span className="font-semibold text-slate-800">{fm(report.openingCash)} Kz</span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>Vendas em Dinheiro:</span>
-            <span className="font-semibold text-emerald-700">+{report.totalSalesCash.toLocaleString("pt-AO")} Kz</span>
+            <span className="font-semibold text-emerald-700">+{fm(report.totalSalesCash)} Kz</span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>Saídas / Despesas do Caixa:</span>
-            <span className="font-semibold text-rose-700">-{report.totalExpenses.toLocaleString("pt-AO")} Kz</span>
+            <span className="font-semibold text-rose-700">-{fm(report.totalExpenses)} Kz</span>
           </div>
           <div className="border-t border-slate-200 pt-1.5 flex justify-between font-bold text-slate-900">
             <span>Saldo Teórico Esperado:</span>
-            <span>{report.calculatedCash.toLocaleString("pt-AO")} Kz</span>
+            <span>{fm(report.calculatedCash)} Kz</span>
           </div>
           <div className="border-t border-slate-200 pt-1.5 flex justify-between font-extrabold text-sm text-slate-900">
             <span>Dinheiro Contado Declarado:</span>
-            <span>{report.declaredCash.toLocaleString("pt-AO")} Kz</span>
+            <span>{fm(report.declaredCash)} Kz</span>
           </div>
         </div>
 
