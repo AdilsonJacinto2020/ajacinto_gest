@@ -48,6 +48,7 @@ import { generateInvoicePDF, InvoicePrintData } from "./utils/pdfGenerator";
 import { Smartphone } from "lucide-react";
 
 import { api, API_BASE, ApiError, getToken, setToken } from "./api";
+import { fm } from "./utils/money";
 const PM_LABEL: Record<string, string> = {
   CASH: "Dinheiro",
   TPA: "Multicaixa",
@@ -345,7 +346,7 @@ export default function App() {
         body: { amount, reason, operatorName: operator },
       });
       await loadAll();
-      showToast("Saída Registada", `Valor: ${amount.toLocaleString("pt-AO")} Kz\nMotivo: ${reason}`, "info");
+      showToast("Saída Registada", `Valor: ${fm(amount)} Kz\nMotivo: ${reason}`, "info");
     } catch (e) {
       fail("Não foi possível registar a saída", e);
     }
@@ -435,7 +436,7 @@ export default function App() {
     try {
       const r = await api<{ totalDifference: number }>("/money/closing", { body: d });
       await loadAll();
-      showToast("Dia fechado", r.totalDifference === 0 ? "Tudo certo, sem diferenças." : `Diferença: ${Math.round(r.totalDifference).toLocaleString("pt-AO")} Kz.`, "success");
+      showToast("Dia fechado", r.totalDifference === 0 ? "Tudo certo, sem diferenças." : `Diferença: ${fm(r.totalDifference)} Kz.`, "success");
     } catch (e) {
       fail("Não foi possível fechar o dia", e);
     }
@@ -464,7 +465,7 @@ export default function App() {
     try {
       const r = await api<InventoryResult>("/inventory", { body: { lines, notes } });
       await loadAll();
-      showToast("Correção de inventário guardada", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference}. Vendas à mão: ${Math.round(r.salesValue ?? 0).toLocaleString("pt-AO")} Kz · perdas: ${Math.round(r.lossValue ?? 0).toLocaleString("pt-AO")} Kz.`, r.totalDifference === 0 ? "success" : "info");
+      showToast("Correção de inventário guardada", r.totalDifference === 0 ? "Sem diferenças." : `Diferença: ${r.totalDifference}. Vendas à mão: ${fm(r.salesValue ?? 0)} Kz · perdas: ${fm(r.lossValue ?? 0)} Kz.`, r.totalDifference === 0 ? "success" : "info");
       return r;
     } catch (e) {
       fail("Não foi possível guardar o inventário", e);
@@ -476,7 +477,7 @@ export default function App() {
     try {
       await api("/investments", { body: d });
       await loadAll();
-      showToast("Investimento Registado", `${d.investorName}: ${d.amount.toLocaleString("pt-AO")} Kz guardado.`, "success");
+      showToast("Investimento Registado", `${d.investorName}: ${fm(d.amount)} Kz guardado.`, "success");
     } catch (e) {
       fail("Não foi possível registar o investimento", e);
     }
@@ -486,7 +487,7 @@ export default function App() {
     try {
       await api(`/investments/${id}/movements`, { body: { type, amount, note } });
       await loadAll();
-      showToast("Pagamento Registado", `${type === "JUROS" ? "Juros" : "Devolução"}: ${amount.toLocaleString("pt-AO")} Kz.`, "success");
+      showToast("Pagamento Registado", `${type === "JUROS" ? "Juros" : "Devolução"}: ${fm(amount)} Kz.`, "success");
     } catch (e) {
       fail("Não foi possível registar o pagamento", e);
     }
@@ -664,7 +665,7 @@ export default function App() {
       setShiftReport(report);
       showToast(
         diff === 0 ? "Turno Encerrado (Sem Quebra)" : diff > 0 ? "Sobra de Caixa Registada" : "Quebra de Caixa Registada",
-        `Operador: ${report.operatorName}\nDeclarado: ${declaredCash.toLocaleString("pt-AO")} Kz (Dif: ${diff.toLocaleString("pt-AO")} Kz)`,
+        `Operador: ${report.operatorName}\nDeclarado: ${fm(declaredCash)} Kz (Dif: ${fm(diff)} Kz)`,
         diff === 0 ? "success" : "info"
       );
       await loadAll();
@@ -687,7 +688,7 @@ export default function App() {
       await loadAll();
       showToast(
         "Transferência Efetuada",
-        `Montante: ${amount.toLocaleString("pt-AO")} Kz\n[${originName}] ➔ [${destinationName}]`,
+        `Montante: ${fm(amount)} Kz\n[${originName}] ➔ [${destinationName}]`,
         "success"
       );
     } catch (e) {
@@ -710,7 +711,7 @@ export default function App() {
       await loadAll();
       showToast(
         "Saldo Retificado",
-        `Ponto: "${pt?.name}"\nNovo Saldo: ${newBalance.toLocaleString("pt-AO")} Kz\nMotivo: ${reason}`,
+        `Ponto: "${pt?.name}"\nNovo Saldo: ${fm(newBalance)} Kz\nMotivo: ${reason}`,
         "success"
       );
     } catch (e) {
@@ -733,7 +734,7 @@ export default function App() {
       await loadAll();
       showToast(
         "Carteira Retificada",
-        `Conta: "${wl?.name}"\nNovo Saldo: ${newBalance.toLocaleString("pt-AO")} Kz\nMotivo: ${reason}`,
+        `Conta: "${wl?.name}"\nNovo Saldo: ${fm(newBalance)} Kz\nMotivo: ${reason}`,
         "success"
       );
     } catch (e) {
